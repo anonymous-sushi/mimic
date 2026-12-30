@@ -31,6 +31,9 @@ type http2Conn struct {
 	writeErr              error
 	peerSettings          []byte
 	settingsACKs          int
+	chromium              *chromiumSession
+	resized               bool // the encoder owes a table size update; guarded by tableMu
+	lastKind              byte // previous frame in the current write by net/http
 	ready                 chan struct{}
 	readyOnce             sync.Once
 }
@@ -50,6 +53,9 @@ type HTTP2Config struct {
 	PeerSettings []Setting
 	// StreamWindowIncrement follows initial request HEADERS, never trailers.
 	StreamWindowIncrement uint32
+	// Chromium reproduces Chromium's stream dependencies, flow-control pacing,
+	// PING use and HPACK indexing.
+	Chromium bool
 }
 
 // Setting is an HTTP/2 setting identifier and value in wire order.
@@ -71,6 +77,9 @@ func NewHTTP2(conn net.Conn, config HTTP2Config) net.Conn {
 	c.encoder = hpack.NewEncoder(&c.encoded)
 	c.encoder.SetMaxDynamicTableSizeLimit(uint32(config.EncoderLimit))
 
+	if config.Chromium {
+		c.chromium = newChromiumSession(config.Settings)
+	}
 	if config.PeerSettings != nil {
 		c.ready = make(chan struct{})
 		settings := config.PeerSettings
@@ -116,11 +125,18 @@ func (c *http2Conn) Close() error {
 func (c *http2Conn) Read(p []byte) (int, error) {
 	var n int
 	var err error
+	if c.chromium != nil && len(c.peerSettings) == 0 && len(c.incoming) == 0 {
+		// Between frames, deliver replies the peer never had to send.
+		c.peerSettings = c.chromium.takeACKs()
+	}
 	if len(c.peerSettings) > 0 {
 		n = copy(p, c.peerSettings)
 		c.peerSettings = c.peerSettings[n:]
 	} else {
 		n, err = c.Conn.Read(p)
+		if c.chromium != nil && n > 0 {
+			c.chromium.read()
+		}
 	}
 	if err != nil {
 		c.settingsReady()
@@ -153,9 +169,13 @@ func (c *http2Conn) Read(p []byte) (int, error) {
 			for data := c.incoming[9:]; len(data) >= 6; data = data[6:] {
 				if binary.BigEndian.Uint16(data) == 1 {
 					c.encoder.SetMaxDynamicTableSize(binary.BigEndian.Uint32(data[2:]))
+					c.resized = true
 				}
 			}
 			c.tableMu.Unlock()
+		}
+		if c.chromium != nil {
+			c.chromium.received(kind, flags, binary.BigEndian.Uint32(c.incoming[5:9])&0x7fffffff)
 		}
 		c.incoming = c.incoming[:0]
 	}
@@ -175,6 +195,9 @@ func (c *http2Conn) Write(p []byte) (n int, err error) {
 		}
 	}()
 	c.out.Write(p)
+	// net/http flushes a reset and its PING together. A PING in a later write is
+	// a keep-alive check, which must reach the peer.
+	c.lastKind = 0
 	if !c.preface {
 		if c.out.Len() < 24 {
 			return len(p), nil
@@ -235,7 +258,19 @@ func (c *http2Conn) Write(p []byte) (n int, err error) {
 				c.headerBlock = c.headerBlock[:0]
 				c.headerStream = 0
 			}
+		case c.chromium != nil && kind == 8 && length == 4:
+			increment := c.chromium.credit(stream, binary.BigEndian.Uint32(raw[9:]))
+			if increment != 0 {
+				if err := c.writeFrame(8, 0, stream, binary.BigEndian.AppendUint32(nil, increment)); err != nil {
+					return 0, err
+				}
+			}
+		case c.chromium != nil && kind == 6 && flags == 0 && length == 8 && c.lastKind == 3:
+			c.chromium.absorbPing(raw[9:])
 		default:
+			if c.chromium != nil {
+				c.chromium.sent(kind, flags, stream)
+			}
 			// Preserve native batches of flow-control updates in one TLS write.
 			// Splitting each frame adds a TLS record and socket write per update.
 			if kind == 8 && length == 4 {
@@ -249,6 +284,7 @@ func (c *http2Conn) Write(p []byte) (n int, err error) {
 				return 0, err
 			}
 		}
+		c.lastKind = kind
 		c.out.Next(size)
 	}
 

@@ -11,7 +11,7 @@ cancellation. Keep your `http.Client`, cookie jar, middleware and `httptrace`.
 
 ## Install
 
-Requires Go 1.27.2 or later.
+Requires Go 1.27.5 or later.
 
 ```sh
 go get github.com/saucesteals/mimic@v1.1.0-beta.4
@@ -88,13 +88,14 @@ fingerprint for unmodeled releases. Request semantics remain the caller's respon
 
 ## Configuration
 
-`mimic.NewTransport` accepts a `mimic.Config` with three fields:
+`mimic.NewTransport` accepts a `mimic.Config` with four fields:
 
 - `Profile`: required. Defines headers, header order, HTTP/2 settings and the
   `ClientHello` factory. Finish configuring it before use; do not mutate it afterward.
 - `HTTP`: a `*http.Transport` to clone. Defaults to `http.DefaultTransport`.
 - `TLS`: a `*tlsx.Config` for origin TLS, including root CAs, client certificates,
   verification callbacks and session caching. Nil uses defaults.
+- `ECH`: finds an origin's Encrypted Client Hello keys. See [below](#encrypted-client-hello).
 
 HTTP and TLS configurations are cloned, not modified. Reuse the transport across
 requests and call `CloseIdleConnections` when retiring it. The profile controls
@@ -103,6 +104,27 @@ ALPN and TLS compatibility; custom TLS dialers are not supported.
 `HTTP.TLSClientConfig` configures HTTPS proxies, not origin TLS. Proxies are chosen
 at dial time, and pooled tunnels keep their original proxy. Use separate
 transports when proxy isolation matters.
+
+### Session resumption
+
+Chromium transports remember TLS sessions and resume them on later connections,
+as the browser does. A server can link resumed connections, so give each identity
+or proxy its own transport, or set your own `TLS.ClientSessionCache`.
+
+### Encrypted Client Hello
+
+Chromium 120+ profiles use real ECH for origins that publish it, and the usual
+placeholder otherwise. Keys come from the origin's DNS `HTTPS` record, requested
+from the system's DNS server while connecting. That lookup happens only for direct
+connections to port 443 with the default dialer: names reached through a proxy or a
+custom `DialContext` are never looked up locally. Supply `Config.ECH` to provide
+keys in those cases, or to turn the lookup off:
+
+```go
+config.ECH = func(ctx context.Context, host string) ([]byte, error) {
+	return nil, nil // always send the placeholder
+}
+```
 
 ### Compression
 
@@ -124,7 +146,9 @@ req.Header[mimic.HeaderOrderKey] = []string{
 }
 ```
 
-Listed headers come first, then profile order, then lexical order. HTTP/2
+Listed headers come first, then profile order, then lexical order. For requests
+with a `Sec-Fetch-Mode` other than `navigate`, Chromium 131+ profiles compute the
+order from the headers present, including custom ones, like the browser does. HTTP/2
 pseudoheaders keep their profile order. The ordering key is local metadata,
 removed before transmission. Its invalid header name makes stock `net/http`
 reject it if the request accidentally bypasses Mimic.
@@ -145,6 +169,9 @@ verification, key exchange and handshake transcripts.
 go test ./...                       # offline, against Chrome 158 and 159 recordings
 go test -tags live -v ./chromium    # fingerprint services and protected sites
 ```
+
+Not covered: HTTP/3, and TCP/IP traits such as window size and TTL, which come from
+the operating system (or proxy) that opens the connection.
 
 ## Contributing
 

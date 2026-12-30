@@ -29,6 +29,14 @@ type Profile struct {
 	Headers             http.Header
 	HeaderOrder         []string
 	ResourceHeaderOrder []string
+	// RequestHeaderOrder optionally computes the order from a request's headers.
+	// It precedes the static orders; nil results leave them in charge. It must be
+	// concurrency-safe.
+	RequestHeaderOrder func(http.Header) []string
+	// ResumeSessions gives each transport a TLS session cache when Config.TLS has none.
+	ResumeSessions bool
+	// ECH enables Encrypted Client Hello for origins that publish it; see Config.ECH.
+	ECH bool
 }
 
 // HTTP2Profile describes HTTP/2 serialization and native transport options.
@@ -46,6 +54,9 @@ type HTTP2Profile struct {
 	// PriorityWeight optionally replaces Priority.Weight for each request, given
 	// its Sec-Fetch-Mode and Priority header values. It must be concurrency-safe.
 	PriorityWeight func(fetchMode, priority string) uint8
+	// Chromium reproduces Chromium's behavior after the preface: stream
+	// dependencies, flow-control pacing, PING use, HPACK indexing and DATA sizes.
+	Chromium bool
 }
 
 // nativeConfig derives receive limits from the settings actually sent to peers.

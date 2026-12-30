@@ -69,6 +69,7 @@ func http2Profile(majorVersion int) *mimic.HTTP2Profile {
 			Exclusive: true,
 			Weight:    255,
 		},
+		Chromium: true,
 	}
 	// Chromium 124 introduced the Priority header, which exposes the urgency.
 	if majorVersion >= 124 {
@@ -154,6 +155,11 @@ func New(config Config) (*mimic.Profile, error) {
 	if majorVersionNumber >= 123 {
 		acceptEncoding += ", zstd"
 	}
+	var headerOrder func(http.Header) []string
+	if majorVersionNumber >= 131 {
+		headerOrder = requestHeaderOrder
+	}
+
 	return &mimic.Profile{
 		ClientHello: getSpec,
 		HTTP2:       http2Profile(majorVersionNumber),
@@ -166,6 +172,9 @@ func New(config Config) (*mimic.Profile, error) {
 		},
 		HeaderOrder:         slices.Clone(chromeHeaderOrder),
 		ResourceHeaderOrder: slices.Clone(chromeResourceHeaderOrder),
+		RequestHeaderOrder:  headerOrder,
+		ResumeSessions:      true,
+		ECH:                 majorVersionNumber >= 120,
 	}, nil
 }
 
@@ -191,6 +200,9 @@ var chromeHeaderOrder = []string{
 	"accept-encoding",
 	"accept-language",
 	"cookie",
+	"range",
+	"if-none-match",
+	"if-modified-since",
 	"priority",
 }
 
@@ -216,5 +228,8 @@ var chromeResourceHeaderOrder = []string{
 	"accept-encoding",
 	"accept-language",
 	"cookie",
+	"range",
+	"if-none-match",
+	"if-modified-since",
 	"priority",
 }
