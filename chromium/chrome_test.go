@@ -33,10 +33,16 @@ import (
 	"github.com/saucesteals/mimic/chromium"
 )
 
-// chrome158 was recorded from a real browser; see its "browser" field.
+// The recordings come from real browsers; see their "browser" fields.
 //
 //go:embed testdata/chrome158.json
 var chrome158 []byte
+
+//go:embed testdata/chrome159.json
+var chrome159 []byte
+
+// latest is the version used where one is enough.
+const latest = "159.0.0.0"
 
 type recording struct {
 	ClientHello  string
@@ -57,9 +63,9 @@ var platforms = map[chromium.Platform][2]string{
 	chromium.Linux:   {"X11; Linux x86_64", `"Linux"`},
 }
 
-func newClient(t *testing.T, platform chromium.Platform, addr string) *http.Client {
+func newClient(t *testing.T, version string, platform chromium.Platform, addr string) *http.Client {
 	t.Helper()
-	profile, err := chromium.New(chromium.Config{Brand: chromium.Chrome, Version: "158.0.0.0", Platform: platform})
+	profile, err := chromium.New(chromium.Config{Brand: chromium.Chrome, Version: version, Platform: platform})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,6 +75,8 @@ func newClient(t *testing.T, platform chromium.Platform, addr string) *http.Clie
 			return new(net.Dialer).DialContext(ctx, network, addr)
 		}
 		config.TLS = &tlsx.Config{InsecureSkipVerify: true}
+	} else {
+		config.TLS = &tlsx.Config{ClientSessionCache: tlsx.NewLRUClientSessionCache(0)}
 	}
 	transport, err := mimic.NewTransport(config)
 	if err != nil {
@@ -80,16 +88,21 @@ func newClient(t *testing.T, platform chromium.Platform, addr string) *http.Clie
 	return client
 }
 
-// TestChrome158 replays every recorded request and compares the bytes that matter.
-func TestChrome158(t *testing.T) {
+// TestRecordings replays every recorded request and compares the bytes that matter.
+func TestRecordings(t *testing.T) {
+	t.Run("158", func(t *testing.T) { testRecording(t, "158.0.0.0", chrome158) })
+	t.Run("159", func(t *testing.T) { testRecording(t, "159.0.0.0", chrome159) })
+}
+
+func testRecording(t *testing.T, version string, data []byte) {
 	var want recording
-	if err := json.Unmarshal(chrome158, &want); err != nil {
+	if err := json.Unmarshal(data, &want); err != nil {
 		t.Fatal(err)
 	}
 	for platform, names := range platforms {
 		t.Run(string(platform), func(t *testing.T) {
 			server := newRecorder(t)
-			client := newClient(t, platform, server.listener.Addr().String())
+			client := newClient(t, version, platform, server.listener.Addr().String())
 			for _, recorded := range want.Requests {
 				resp, err := client.Do(replay(t, recorded))
 				if err != nil {
@@ -139,7 +152,7 @@ func TestExtensionOrder(t *testing.T) {
 	orders := make(map[string]bool)
 	for range 5 {
 		server := newRecorder(t)
-		resp, err := newClient(t, chromium.Windows, server.listener.Addr().String()).Get("https://cap.test/")
+		resp, err := newClient(t, latest, chromium.Windows, server.listener.Addr().String()).Get("https://cap.test/")
 		if err != nil {
 			t.Fatal(err)
 		}
