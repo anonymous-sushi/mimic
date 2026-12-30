@@ -53,7 +53,7 @@ func http2Profile(majorVersion int) *mimic.HTTP2Profile {
 		mimic.HTTP2Setting{ID: 6, Val: 262144},
 	)
 
-	return &mimic.HTTP2Profile{
+	profile := &mimic.HTTP2Profile{
 		PseudoHeaderOrder: []string{
 			":method",
 			":authority",
@@ -70,6 +70,30 @@ func http2Profile(majorVersion int) *mimic.HTTP2Profile {
 			Weight:    255,
 		},
 	}
+	// Chromium 124 introduced the Priority header, which exposes the urgency.
+	if majorVersion >= 124 {
+		profile.PriorityWeight = priorityWeight
+	}
+
+	return profile
+}
+
+// priorityWeight maps a request's urgency to Chromium's HTTP/2 weight (minus one).
+// Chromium omits the default urgency of 3 from the Priority header. Requests with
+// neither a Priority header nor a subresource fetch mode are treated as navigations.
+func priorityWeight(fetchMode, priority string) uint8 {
+	if priority == "" && (fetchMode == "" || fetchMode == "navigate") {
+		return 255
+	}
+	urgency := 3
+	for param := range strings.SplitSeq(priority, ",") {
+		value, ok := strings.CutPrefix(strings.TrimSpace(param), "u=")
+		if n, err := strconv.Atoi(value); ok && err == nil && n >= 0 && n <= 7 {
+			urgency = n
+		}
+	}
+
+	return uint8((7 - urgency) * 25599 / 700)
 }
 
 // New returns a fresh profile for Chromium 107+, excluding draft-Kyber versions.
@@ -148,11 +172,16 @@ func New(config Config) (*mimic.Profile, error) {
 var chromeHeaderOrder = []string{
 	"host",
 	"connection",
+	"content-length",
+	"pragma",
+	"cache-control",
 	"sec-ch-ua",
 	"sec-ch-ua-mobile",
 	"sec-ch-ua-platform",
 	"upgrade-insecure-requests",
+	"content-type",
 	"user-agent",
+	"origin",
 	"accept",
 	"sec-fetch-site",
 	"sec-fetch-mode",
@@ -168,11 +197,18 @@ var chromeHeaderOrder = []string{
 var chromeResourceHeaderOrder = []string{
 	"host",
 	"connection",
+	"content-length",
+	"pragma",
+	"cache-control",
 	"sec-ch-ua-platform",
+	"authorization",
+	"x-requested-with",
 	"user-agent",
 	"sec-ch-ua",
+	"content-type",
 	"sec-ch-ua-mobile",
 	"accept",
+	"origin",
 	"sec-fetch-site",
 	"sec-fetch-mode",
 	"sec-fetch-dest",

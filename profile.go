@@ -43,6 +43,9 @@ type HTTP2Profile struct {
 	StreamReceiveWindow int
 	// Priority is the native HEADERS tuple; nil omits it, including its flag.
 	Priority *HTTP2Priority
+	// PriorityWeight optionally replaces Priority.Weight for each request, given
+	// its Sec-Fetch-Mode and Priority header values. It must be concurrency-safe.
+	PriorityWeight func(fetchMode, priority string) uint8
 }
 
 // nativeConfig derives receive limits from the settings actually sent to peers.
