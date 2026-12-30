@@ -38,7 +38,7 @@ func main() {
 	// Firefox and Safari profiles are available via firefox.New and safari.New.
 	profile, err := chromium.New(chromium.Config{
 		Brand:    chromium.Chrome, // or chromium.Brave, chromium.Edge
-		Version:  "158.0.0.0",
+		Version:  "159.0.0.0",
 		Platform: chromium.Mac, // or chromium.Windows, chromium.Linux, chromium.Android
 	})
 	if err != nil {
@@ -141,7 +141,7 @@ verification, key exchange and handshake transcripts.
 ## Tests
 
 ```sh
-go test ./...                       # offline, against a Chrome 158 recording
+go test ./...                       # offline, against Chrome 158 and 159 recordings
 go test -tags live -v ./chromium    # fingerprint services and protected sites
 ```
 

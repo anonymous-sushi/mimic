@@ -15,12 +15,16 @@ import (
 	"github.com/saucesteals/mimic/chromium"
 )
 
-// Reported for real Chrome 158.0.8127.88 on Linux by both fingerprint services.
+// Reported for real Chrome 158 on Linux. Chrome 159 on macOS reports the same Akamai
+// hash, and the resumed values below when it resumes a TLS session.
 const (
-	chrome158JA4        = "t13d1517h2_8daaf6152771_cb7bf5808d99"
-	chrome158Akamai     = "52d84b11737d980aef856699f885ca86"
-	chrome158PeetPrint  = "fc97c1cdfb1409c9a9326c1b726d1dee"
-	chrome158JA3Ordered = "bd4930bd9b000ee684830e44bab76fdf"
+	chromeJA4        = "t13d1517h2_8daaf6152771_cb7bf5808d99"
+	chromeAkamai     = "52d84b11737d980aef856699f885ca86"
+	chromePeetPrint  = "fc97c1cdfb1409c9a9326c1b726d1dee"
+	chromeJA3Ordered = "bd4930bd9b000ee684830e44bab76fdf"
+
+	chromeResumedJA4       = "t13d1518h2_8daaf6152771_e2d80978ab2e"
+	chromeResumedPeetPrint = "5fa343c29062ede7d0e28fd46c1052a7"
 )
 
 // navigate fetches a page with the headers Chrome sends for a typed-in URL.
@@ -62,24 +66,24 @@ func navigate(t *testing.T, client *http.Client, url, userAgent string) (int, st
 func TestLiveFingerprint(t *testing.T) {
 	services := map[string]map[string]string{
 		"https://tls.peet.ws/api/all": {
-			"tls.ja4":                       chrome158JA4,
-			"tls.peetprint_hash":            chrome158PeetPrint,
-			"http2.akamai_fingerprint_hash": chrome158Akamai,
+			"tls.ja4":                       chromeJA4,
+			"tls.peetprint_hash":            chromePeetPrint,
+			"http2.akamai_fingerprint_hash": chromeAkamai,
 		},
 		"https://tls.browserleaks.com/json": {
-			"ja4":         chrome158JA4,
-			"ja3n_hash":   chrome158JA3Ordered,
-			"akamai_hash": chrome158Akamai,
+			"ja4":         chromeJA4,
+			"ja3n_hash":   chromeJA3Ordered,
+			"akamai_hash": chromeAkamai,
 		},
 		"https://h2.tls.but.sh/api/network": {
-			"tls.ja4.hash": chrome158JA4,
+			"tls.ja4.hash": chromeJA4,
 		},
 	}
 	for platform := range platforms {
 		for url, want := range services {
 			t.Run(string(platform)+"/"+strings.Split(url, "/")[2], func(t *testing.T) {
 				t.Parallel()
-				status, body := navigate(t, newClient(t, platform, ""), url, "")
+				status, body := navigate(t, newClient(t, latest, platform, ""), url, "")
 				var report map[string]any
 				if err := json.Unmarshal([]byte(body), &report); err != nil {
 					t.Fatalf("status %d: %v", status, err)
@@ -96,6 +100,35 @@ func TestLiveFingerprint(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestLiveResumption checks the fingerprint of a second, resumed connection, which
+// is what most page loads in a browser that is already running look like.
+func TestLiveResumption(t *testing.T) {
+	for platform := range platforms {
+		t.Run(string(platform), func(t *testing.T) {
+			t.Parallel()
+			client := newClient(t, latest, platform, "")
+			navigate(t, client, "https://tls.peet.ws/api/all", "")
+			client.CloseIdleConnections()
+			_, body := navigate(t, client, "https://tls.peet.ws/api/all", "")
+			var report struct {
+				TLS struct {
+					JA4       string
+					PeetPrint string `json:"peetprint_hash"`
+				}
+				HTTP2 struct {
+					Akamai string `json:"akamai_fingerprint_hash"`
+				}
+			}
+			if err := json.Unmarshal([]byte(body), &report); err != nil {
+				t.Fatal(err)
+			}
+			if report.TLS.JA4 != chromeResumedJA4 || report.TLS.PeetPrint != chromeResumedPeetPrint || report.HTTP2.Akamai != chromeAkamai {
+				t.Errorf("got %+v", report)
+			}
+		})
 	}
 }
 
@@ -128,7 +161,7 @@ func TestLiveSites(t *testing.T) {
 			t.Parallel()
 			platform := chromium.Platform(*sitePlatform)
 			load := func() (bool, int, int) {
-				status, body := navigate(t, newClient(t, platform, ""), site.url, "")
+				status, body := navigate(t, newClient(t, latest, platform, ""), site.url, "")
 				return status == http.StatusOK && strings.Contains(body, site.text), status, len(body)
 			}
 			ok, status, size := load()
@@ -138,7 +171,7 @@ func TestLiveSites(t *testing.T) {
 				ok, status, size = load()
 			}
 
-			profile, err := chromium.New(chromium.Config{Brand: chromium.Chrome, Version: "158.0.0.0", Platform: platform})
+			profile, err := chromium.New(chromium.Config{Brand: chromium.Chrome, Version: latest, Platform: platform})
 			if err != nil {
 				t.Fatal(err)
 			}
