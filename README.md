@@ -138,6 +138,13 @@ helpers; it is not the size of the entire fork. Browser profiles and protocol
 extensions live in Mimic, while Go's TLS implementation handles certificate
 verification, key exchange and handshake transcripts.
 
+## Tests
+
+```sh
+go test ./...                       # offline, against a Chrome 158 recording
+go test -tags live -v ./chromium    # fingerprint services and protected sites
+```
+
 ## Contributing
 
 All pull requests are welcome. I aim to keep Mimic as slim as possible: small,
