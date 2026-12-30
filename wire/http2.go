@@ -41,8 +41,10 @@ type HTTP2Config struct {
 	Settings          []Setting
 	PseudoHeaderOrder []string
 	Priority          *Priority
-	HeaderOrder       func(fetchMode string) []string
-	EncoderLimit      int
+	// PriorityWeight optionally replaces Priority.Weight for each request.
+	PriorityWeight func(fetchMode, priority string) uint8
+	HeaderOrder    func(fetchMode string) []string
+	EncoderLimit   int
 	// PeerSettings comes from ParseHTTP2Settings; nil means no ALPS SETTINGS.
 	// Call Begin before sending requests to await native application.
 	PeerSettings []Setting

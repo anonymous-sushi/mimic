@@ -301,6 +301,7 @@ func (t *transport) wire(c net.Conn, protocol string, encoderLimit int, peerSett
 		PeerSettings:          peerSettings,
 		PseudoHeaderOrder:     p.PseudoHeaderOrder,
 		Priority:              p.Priority,
+		PriorityWeight:        p.PriorityWeight,
 		HeaderOrder:           t.profile.orderedHeaders,
 		EncoderLimit:          encoderLimit,
 		StreamWindowIncrement: p.streamWindowIncrement(),

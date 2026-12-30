@@ -38,7 +38,7 @@ func main() {
 	// Firefox and Safari profiles are available via firefox.New and safari.New.
 	profile, err := chromium.New(chromium.Config{
 		Brand:    chromium.Chrome, // or chromium.Brave, chromium.Edge
-		Version:  "154.0.0.0",
+		Version:  "158.0.0.0",
 		Platform: chromium.Mac, // or chromium.Windows, chromium.Linux, chromium.Android
 	})
 	if err != nil {

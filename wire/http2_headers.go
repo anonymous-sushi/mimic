@@ -29,7 +29,7 @@ func (c *http2Conn) sendHeaders() error {
 		return err
 	}
 	fields := c.fields
-	fetchMode := ""
+	fetchMode, priority := "", ""
 	var explicit []string
 	kept := fields[:0]
 	for _, field := range fields {
@@ -39,6 +39,9 @@ func (c *http2Conn) sendHeaders() error {
 		}
 		if field.Name == "sec-fetch-mode" {
 			fetchMode = field.Value
+		}
+		if field.Name == "priority" {
+			priority = field.Value
 		}
 		kept = append(kept, field)
 	}
@@ -72,7 +75,11 @@ func (c *http2Conn) sendHeaders() error {
 					dep |= 1 << 31
 				}
 				payload = binary.BigEndian.AppendUint32(payload, dep)
-				payload = append(payload, c.config.Priority.Weight)
+				weight := c.config.Priority.Weight
+				if c.config.PriorityWeight != nil {
+					weight = c.config.PriorityWeight(fetchMode, priority)
+				}
+				payload = append(payload, weight)
 			}
 		}
 		n := min(size, c.encoded.Len())
