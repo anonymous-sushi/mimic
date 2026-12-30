@@ -54,6 +54,8 @@ type recording struct {
 type recordedRequest struct {
 	Weight  uint8
 	Headers []string
+	Block   string // raw HPACK
+	parent  uint32
 }
 
 // platforms lists what the recording says on Linux and what replaces it elsewhere.
@@ -82,7 +84,7 @@ func newClient(t *testing.T, version string, platform chromium.Platform, addr st
 	if err != nil {
 		t.Fatal(err)
 	}
-	client := &http.Client{Transport: transport, Timeout: 30 * time.Second}
+	client := &http.Client{Transport: transport, Timeout: 15 * time.Second}
 	t.Cleanup(client.CloseIdleConnections)
 
 	return client
@@ -291,6 +293,9 @@ type recorder struct {
 	listener net.Listener
 	mu       sync.Mutex
 	got      recording
+	frames   []string // PING, RST_STREAM and DATA
+	hellos   []string // every ClientHello, including those of failed handshakes
+	config   *tls.Config
 }
 
 type teeConn struct {
@@ -313,7 +318,7 @@ func newRecorder(t *testing.T) *recorder {
 	if err != nil {
 		t.Fatal(err)
 	}
-	template := &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: []string{"cap.test"}, NotAfter: time.Now().Add(time.Hour)}
+	template := &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: []string{"cap.test", "public.test"}, NotAfter: time.Now().Add(time.Hour)}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 	if err != nil {
 		t.Fatal(err)
@@ -322,9 +327,9 @@ func newRecorder(t *testing.T) *recorder {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &recorder{listener: listener}
-	t.Cleanup(func() { listener.Close() })
 	config := &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}, NextProtos: []string{"h2"}}
+	r := &recorder{listener: listener, config: config}
+	t.Cleanup(func() { listener.Close() })
 	go func() {
 		for {
 			conn, err := listener.Accept()
@@ -342,9 +347,7 @@ func (r *recorder) serve(conn net.Conn, config *tls.Config) {
 	defer conn.Close()
 	tee := &teeConn{Conn: conn}
 	server := tls.Server(tee, config)
-	if server.Handshake() != nil {
-		return
-	}
+	handshakeErr := server.Handshake()
 	var hello []byte
 	for raw := tee.read.Bytes(); len(raw) >= 5 && raw[0] == 22; {
 		n := int(binary.BigEndian.Uint16(raw[3:]))
@@ -356,12 +359,21 @@ func (r *recorder) serve(conn net.Conn, config *tls.Config) {
 	}
 	r.mu.Lock()
 	r.got.ClientHello = hex.EncodeToString(hello)
+	r.hellos = append(r.hellos, r.got.ClientHello)
 	r.mu.Unlock()
+	if handshakeErr != nil {
+		return
+	}
 	if _, err := io.ReadFull(server, make([]byte, len(http2.ClientPreface))); err != nil {
 		return
 	}
 	framer := http2.NewFramer(server, server)
-	framer.ReadMetaHeaders = hpack.NewDecoder(65536, nil)
+	decoder := hpack.NewDecoder(4096, nil)
+	respond := func(stream uint32, end bool) {
+		var block bytes.Buffer
+		hpack.NewEncoder(&block).WriteField(hpack.HeaderField{Name: ":status", Value: "200"})
+		framer.WriteHeaders(http2.HeadersFrameParam{StreamID: stream, BlockFragment: block.Bytes(), EndHeaders: true, EndStream: end})
+	}
 	framer.WriteSettings()
 	for {
 		frame, err := framer.ReadFrame()
@@ -384,17 +396,34 @@ func (r *recorder) serve(conn net.Conn, config *tls.Config) {
 			}
 		case *http2.PingFrame:
 			if !frame.IsAck() {
+				r.frames = append(r.frames, fmt.Sprintf("PING %x", frame.Data))
 				framer.WritePing(true, frame.Data)
 			}
-		case *http2.MetaHeadersFrame:
-			request := recordedRequest{Weight: frame.Priority.Weight}
-			for _, field := range frame.Fields {
+		case *http2.HeadersFrame:
+			request := recordedRequest{
+				Weight: frame.Priority.Weight, parent: frame.Priority.StreamDep,
+				Block: hex.EncodeToString(frame.HeaderBlockFragment()),
+			}
+			fields, _ := decoder.DecodeFull(frame.HeaderBlockFragment())
+			for _, field := range fields {
 				request.Headers = append(request.Headers, field.Name+": "+field.Value)
 			}
 			r.got.Requests = append(r.got.Requests, request)
-			var block bytes.Buffer
-			hpack.NewEncoder(&block).WriteField(hpack.HeaderField{Name: ":status", Value: "200"})
-			framer.WriteHeaders(http2.HeadersFrameParam{StreamID: frame.StreamID, BlockFragment: block.Bytes(), EndHeaders: true, EndStream: true})
+			// A response to /hold never ends, and one to /silent never starts.
+			if frame.StreamEnded() && !slices.Contains(request.Headers, ":path: /silent") {
+				respond(frame.StreamID, !slices.Contains(request.Headers, ":path: /hold"))
+			}
+		case *http2.DataFrame:
+			r.frames = append(r.frames, fmt.Sprintf("DATA %d", len(frame.Data())))
+			if n := uint32(len(frame.Data())); n > 0 {
+				framer.WriteWindowUpdate(0, n)
+				framer.WriteWindowUpdate(frame.StreamID, n)
+			}
+			if frame.StreamEnded() {
+				respond(frame.StreamID, true)
+			}
+		case *http2.RSTStreamFrame:
+			r.frames = append(r.frames, fmt.Sprintf("RST_STREAM %d %v", frame.StreamID, frame.ErrCode))
 		}
 		r.mu.Unlock()
 	}

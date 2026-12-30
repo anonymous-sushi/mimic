@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptrace"
@@ -39,11 +40,18 @@ type Config struct {
 	// TLS configures origin connections. Nil uses default TLS settings.
 	// Profile owns ALPN and Compatibility.
 	TLS *tlsx.Config
+	// ECH returns an origin's Encrypted Client Hello configuration list, or nil to
+	// send the profile's placeholder. Nil ECH asks the system's DNS server, like a
+	// browser, but only for direct connections made with the default dialer: names
+	// reached through a proxy or a custom dialer are never looked up locally.
+	// It is unused if the profile disables ECH or TLS sets a configuration list.
+	ECH func(ctx context.Context, host string) ([]byte, error)
 }
 
 type transport struct {
 	http    *http.Transport
 	profile *Profile
+	ech     echResolver
 }
 
 // NewTransport validates configuration and constructs a reusable transport.
@@ -74,6 +82,12 @@ func NewTransport(options Config) (Transport, error) {
 	if len(cfg.CipherSuites) > 0 || len(cfg.CurvePreferences) > 0 {
 		return nil, errors.New("mimic: browser profiles select cipher suites and curves")
 	}
+	if options.Profile.ResumeSessions && cfg.ClientSessionCache == nil {
+		cfg.ClientSessionCache = tlsx.NewLRUClientSessionCache(1024)
+	}
+	useECH := options.Profile.ECH && cfg.EncryptedClientHelloConfigList == nil && cfg.ServerName == "" &&
+		(cfg.MaxVersion == 0 || cfg.MaxVersion >= tls.VersionTLS13)
+	defaultDialer := options.HTTP == nil || base.DialContext == nil && base.Dial == nil
 	h2, err := options.Profile.HTTP2.nativeConfig()
 	if err != nil {
 		return nil, err
@@ -116,28 +130,7 @@ func NewTransport(options Config) (Transport, error) {
 		}
 		return wrap(c, protocol), nil
 	}
-	tr.DialTLSContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-		req := ctx.Value(requestKey{}).(*http.Request)
-		if req.URL.Scheme == "http" {
-			raw, err := dial(ctx, network, addr)
-			if err != nil {
-				return nil, err
-			}
-			c := proxyTLS(raw, tr.TLSClientConfig, addr)
-			return handshaker(c, c.HandshakeContext, c.ConnectionState, tr, wrap), nil
-		}
-		var proxyURL *url.URL
-		if proxy != nil {
-			var err error
-			proxyURL, err = proxy(req.WithContext(ctx))
-			if err != nil {
-				return nil, err
-			}
-		}
-		raw, err := dialTunnel(ctx, dial, tr, proxyURL, addr)
-		if err != nil {
-			return nil, err
-		}
+	connect := func(raw net.Conn, addr string, echList []byte) (*browserConn, error) {
 		config := cfg.Clone()
 		hello, err := t.profile.ClientHello()
 		if err != nil {
@@ -198,12 +191,87 @@ func NewTransport(options Config) (Transport, error) {
 				config.NextProtos = append(config.NextProtos, "http/1.1")
 			}
 		}
+		config.EncryptedClientHelloConfigList = nil
+		if len(echList) > 0 {
+			config.EncryptedClientHelloConfigList = echList
+			config.MinVersion = 0 // ECH itself requires TLS 1.3.
+		}
 		c := tlsx.Client(raw, config)
 		return handshaker(c, c.HandshakeContext, func() tls.ConnectionState {
 			return c.ConnectionState().Standard()
 		}, tr, func(c net.Conn, protocol string) net.Conn {
 			return t.wire(c, protocol, h2.MaxEncoderHeaderTableSize, peerSettings)
 		}), nil
+	}
+	tr.DialTLSContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		req := ctx.Value(requestKey{}).(*http.Request)
+		if req.URL.Scheme == "http" {
+			raw, err := dial(ctx, network, addr)
+			if err != nil {
+				return nil, err
+			}
+			c := proxyTLS(raw, tr.TLSClientConfig, addr)
+			return handshaker(c, c.HandshakeContext, c.ConnectionState, tr, wrap), nil
+		}
+		var proxyURL *url.URL
+		if proxy != nil {
+			var err error
+			proxyURL, err = proxy(req.WithContext(ctx))
+			if err != nil {
+				return nil, err
+			}
+		}
+		var pending *echEntry
+		host, eligible := echHost(addr)
+		eligible = eligible && useECH
+		if eligible && options.ECH == nil && defaultDialer && proxyURL == nil {
+			pending = t.ech.lookup(host)
+		}
+		raw, err := dialTunnel(ctx, dial, tr, proxyURL, addr)
+		if err != nil {
+			return nil, err
+		}
+		echList := cfg.EncryptedClientHelloConfigList
+		if pending != nil {
+			echList = pending.wait(ctx)
+		} else if eligible && options.ECH != nil {
+			if echList, err = options.ECH(ctx, host); err != nil {
+				raw.Close()
+				return nil, err
+			}
+			if !usableECH(echList) {
+				echList = nil
+			}
+		}
+		conn, err := connect(raw, addr, echList)
+		if err != nil {
+			return nil, err
+		}
+		if len(echList) == 0 {
+			return conn, nil
+		}
+		// Only a completed handshake tells whether the server accepts ECH. As in
+		// browsers, a rejection is authenticated and permits one new connection
+		// with the server's replacement, or without ECH if it offers none.
+		var rejected *tlsx.ECHRejectionError
+		if err = conn.HandshakeContext(ctx); err == nil {
+			return conn, nil
+		}
+		conn.Close()
+		if !errors.As(err, &rejected) {
+			return nil, err
+		}
+		if raw, err = dialTunnel(ctx, dial, tr, proxyURL, addr); err != nil {
+			return nil, err
+		}
+		if echList = rejected.RetryConfigList; !usableECH(echList) {
+			echList = nil
+		}
+		if conn, err = connect(raw, addr, echList); err != nil {
+			return nil, err
+		}
+
+		return conn, nil
 	}
 
 	return t, nil
@@ -256,14 +324,35 @@ defaults:
 	}
 	decode := false
 	if profileEncoding {
-		if tr.DisableCompression || r.Method == http.MethodHead || r.Header.Get("Range") != "" {
+		switch {
+		case tr.DisableCompression:
 			r.Header.Del("Accept-Encoding")
-		} else {
-			decode = r.Header.Get("Accept-Encoding") != ""
+		case r.Header.Get("Range") != "":
+			// Fetch requires this, since ranges of encoded data are of little use.
+			r.Header.Set("Accept-Encoding", "identity")
+		default:
+			decode = r.Method != http.MethodHead && r.Header.Get("Accept-Encoding") != ""
 		}
 	}
 	if !tr.DisableKeepAlives && !r.Close && r.Header.Get("Connection") == "" {
 		r.Header.Set("Connection", "keep-alive")
+	}
+	if t.profile.HTTP2.Chromium && r.Body != nil && r.Body != http.NoBody {
+		r.Body = chunkedBody{r.Body}
+		if getBody := r.GetBody; getBody != nil {
+			r.GetBody = func() (io.ReadCloser, error) {
+				body, err := getBody()
+				if err != nil {
+					return nil, err
+				}
+				return chunkedBody{body}, nil
+			}
+		}
+	}
+	if t.profile.RequestHeaderOrder != nil {
+		if order := t.profile.RequestHeaderOrder(r.Header); order != nil {
+			r.Header[HeaderOrderKey] = slices.Concat(r.Header[HeaderOrderKey], order)
+		}
 	}
 	wire.PrepareHeaderOrder(r.Header)
 	order := t.profile.orderedHeaders(r.Header.Get("Sec-Fetch-Mode"))
@@ -300,10 +389,19 @@ func (t *transport) wire(c net.Conn, protocol string, encoderLimit int, peerSett
 		Settings:              p.Settings,
 		PeerSettings:          peerSettings,
 		PseudoHeaderOrder:     p.PseudoHeaderOrder,
+		Chromium:              p.Chromium,
 		Priority:              p.Priority,
 		PriorityWeight:        p.PriorityWeight,
 		HeaderOrder:           t.profile.orderedHeaders,
 		EncoderLimit:          encoderLimit,
 		StreamWindowIncrement: p.streamWindowIncrement(),
 	})
+}
+
+// chunkedBody limits reads, which net/http turns into DATA frames, to Chromium's
+// largest frame payload.
+type chunkedBody struct{ io.ReadCloser }
+
+func (b chunkedBody) Read(p []byte) (int, error) {
+	return b.ReadCloser.Read(p[:min(len(p), 16375)])
 }

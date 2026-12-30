@@ -1,0 +1,139 @@
+package chromium
+
+import (
+	"math/bits"
+	"net/http"
+	"slices"
+	"strings"
+)
+
+// scriptHeaders are the fields Blink itself adds to a page's request, in the
+// order it adds them, after any the script set.
+var scriptHeaders = []string{"sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform", "user-agent"}
+
+// requestHeaderOrder returns the order of a subresource request's headers.
+//
+// Blink keeps the headers known to a page in a hash table and sends them in table
+// order, so the position of each depends on which others are present. The network
+// stack adds the rest around them in a fixed order.
+func requestHeaderOrder(header http.Header) []string {
+	mode := header.Get("Sec-Fetch-Mode")
+	if mode == "" || mode == "navigate" {
+		return nil
+	}
+	first := slices.Index(chromeResourceHeaderOrder, "sec-ch-ua-platform")
+	last := slices.Index(chromeResourceHeaderOrder, "accept")
+	before, after := chromeResourceHeaderOrder[:first], chromeResourceHeaderOrder[last:]
+	var script []string
+	for name, values := range header {
+		name = strings.ToLower(name)
+		value := strings.Join(values, ", ")
+		switch {
+		case slices.Contains(scriptHeaders, name) || strings.HasSuffix(name, ":"):
+			continue
+		case name == "accept":
+			// Without a value from the script, the network stack adds the default.
+			if value == "*/*" || mode != "cors" && mode != "same-origin" {
+				continue
+			}
+		case name == "cache-control" || name == "pragma":
+			// These values come from reloads and cache modes, not from scripts.
+			if value == "no-cache" || value == "max-age=0" {
+				continue
+			}
+		case name == "range" || slices.Contains(before, name) || slices.Contains(after, name):
+			continue
+		}
+		script = append(script, name)
+	}
+	slices.Sort(script)
+
+	table := tableOrder(append(script, scriptHeaders...))
+	before = slices.DeleteFunc(slices.Clone(before), func(name string) bool { return slices.Contains(table, name) })
+
+	return slices.Concat(before, table, after)
+}
+
+// tableOrder inserts names into Blink's open-addressing hash table and lists them
+// by bucket. Quadratic probing and doubling at half load follow WTF::HashTable.
+func tableOrder(names []string) []string {
+	table := make([]string, 8)
+	insert := func(name string) {
+		i := nameHash(name)
+		for step := 1; table[i&(len(table)-1)] != ""; step++ {
+			i += step
+		}
+		table[i&(len(table)-1)] = name
+	}
+	for n, name := range names {
+		insert(name)
+		if (n+1)*2 >= len(table) {
+			old := table
+			table = make([]string, 2*len(old))
+			for _, name := range old {
+				if name != "" {
+					insert(name)
+				}
+			}
+		}
+	}
+
+	return slices.DeleteFunc(table, func(name string) bool { return name == "" })
+}
+
+// nameHash is Blink's case-insensitive string hash: rapidhash of the UTF-16 text,
+// reduced to 24 bits. Header names are ASCII and already lowercase here.
+func nameHash(name string) int {
+	const s0, s1, s2 = 0x2d358dccaa6c78a5, 0x8bb84b93962eacc9, 0x4b33a62ed433d4a3
+	key := make([]byte, 2*len(name))
+	for i := range len(name) {
+		key[2*i] = name[i]
+	}
+	mix := func(a, b uint64) uint64 {
+		hi, lo := bits.Mul64(a, b)
+		return hi ^ lo
+	}
+	read := func(at, size int) (v uint64) {
+		for i := range size {
+			v |= uint64(key[at+i]) << (8 * i)
+		}
+		return v
+	}
+	size := len(key)
+	seed := uint64(0xbdd89aa982704029)
+	seed ^= mix(seed^s0, s1) ^ uint64(size)
+	var a, b uint64
+	switch {
+	case size > 16:
+		at, left := 0, size
+		if left > 48 {
+			see1, see2 := seed, seed
+			for ; left >= 48; at, left = at+48, left-48 {
+				seed = mix(read(at, 8)^s0, read(at+8, 8)^seed)
+				see1 = mix(read(at+16, 8)^s1, read(at+24, 8)^see1)
+				see2 = mix(read(at+32, 8)^s2, read(at+40, 8)^see2)
+			}
+			seed ^= see1 ^ see2
+		}
+		if left > 16 {
+			seed = mix(read(at, 8)^s2, read(at+8, 8)^seed^s1)
+			if left > 32 {
+				seed = mix(read(at+16, 8)^s2, read(at+24, 8)^seed)
+			}
+		}
+		a, b = read(size-16, 8), read(size-8, 8)
+	case size >= 4:
+		delta := (size & 24) >> (size >> 3)
+		a = read(0, 4)<<32 | read(size-4, 4)
+		b = read(delta, 4)<<32 | read(size-4-delta, 4)
+	case size > 0:
+		a = read(0, 2) // One character: longer names use the branches above.
+	}
+	hi, lo := bits.Mul64(a^s1, b^seed)
+	hash := int(mix(lo^s0^uint64(size), hi^s1) & 0xffffff)
+	if hash == 0 {
+		return 0x800000
+	}
+
+	return hash
+}

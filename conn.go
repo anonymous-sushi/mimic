@@ -51,7 +51,7 @@ func handshaker(
 	state func() tls.ConnectionState,
 	tr *http.Transport,
 	wrap func(net.Conn, string) net.Conn,
-) net.Conn {
+) *browserConn {
 	return &browserConn{
 		Conn:      c,
 		handshake: handshake,

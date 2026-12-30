@@ -54,12 +54,25 @@ func (c *http2Conn) sendHeaders() error {
 	})
 	c.tableMu.Lock()
 	c.encoded.Reset()
-	for _, field := range fields {
+	for i, field := range fields {
+		// A table size update must come first, which only the encoder can write.
+		if c.chromium != nil && (i > 0 || !c.resized) {
+			if literal, ok := appendUnindexed(c.encoded.AvailableBuffer(), field); ok {
+				c.encoded.Write(literal)
+				continue
+			}
+		}
 		// The encoder writes only to bytes.Buffer, whose Write cannot fail.
 		_ = c.encoder.WriteField(field)
 	}
+	c.resized = false
 	c.tableMu.Unlock()
 
+	request := len(fields) > 0 && strings.HasPrefix(fields[0].Name, ":")
+	var ping uint64
+	if c.chromium != nil && !request {
+		c.chromium.sent(1, c.headerFlags, c.headerStream)
+	}
 	first := true
 	for first || c.encoded.Len() > 0 {
 		kind, flags, size := byte(9), byte(0), 16384
@@ -67,18 +80,21 @@ func (c *http2Conn) sendHeaders() error {
 		if first {
 			kind = 1
 			flags = c.headerFlags
-			if len(fields) > 0 && strings.HasPrefix(fields[0].Name, ":") && c.config.Priority != nil {
+			if request && c.config.Priority != nil {
 				flags |= 32
 				size -= 5
-				dep := c.config.Priority.StreamDep
-				if c.config.Priority.Exclusive {
-					dep |= 1 << 31
-				}
-				payload = binary.BigEndian.AppendUint32(payload, dep)
 				weight := c.config.Priority.Weight
 				if c.config.PriorityWeight != nil {
 					weight = c.config.PriorityWeight(fetchMode, priority)
 				}
+				dep := c.config.Priority.StreamDep
+				if c.chromium != nil {
+					dep, ping = c.chromium.open(c.headerStream, weight, c.headerFlags&1 != 0)
+				}
+				if c.config.Priority.Exclusive {
+					dep |= 1 << 31
+				}
+				payload = binary.BigEndian.AppendUint32(payload, dep)
 				payload = append(payload, weight)
 			}
 		}
@@ -92,6 +108,11 @@ func (c *http2Conn) sendHeaders() error {
 			return err
 		}
 		first = false
+	}
+	if ping != 0 {
+		if err := c.writeFrame(6, 0, 0, binary.BigEndian.AppendUint64(nil, ping)); err != nil {
+			return err
+		}
 	}
 
 	if c.config.StreamWindowIncrement != 0 && slices.ContainsFunc(fields, func(f hpack.HeaderField) bool {

@@ -158,11 +158,30 @@ func (p *ClientHelloProfile) marshalClientHello(raw []byte, inner bool) ([]byte,
 		return nil, errors.New("wire: extension block too large")
 	}
 	out := append([]byte(nil), raw[:pos]...)
+	if native, err := handshakeExtensions(raw[pos:]); err == nil && slices.Equal(native[65037], []byte{1}) {
+		out = tls13Ciphers(out)
+	}
 	out = binary.BigEndian.AppendUint16(out, uint16(len(extensions)))
 	out = append(out, extensions...)
 	size := len(out) - 4
 	out[1], out[2], out[3] = byte(size>>16), byte(size>>8), byte(size)
 	return out, nil
+}
+
+// tls13Ciphers drops legacy suites from the start of an ECH inner ClientHello,
+// which can only negotiate TLS 1.3.
+func tls13Ciphers(hello []byte) []byte {
+	pos := 39 + int(hello[38])
+	end := pos + 2 + int(binary.BigEndian.Uint16(hello[pos:]))
+	out := append([]byte(nil), hello[:pos+2]...)
+	for i := pos + 2; i < end; i += 2 {
+		if suite := binary.BigEndian.Uint16(hello[i:]); suite>>8 == 0x13 || mimicGrease(suite) {
+			out = binary.BigEndian.AppendUint16(out, suite)
+		}
+	}
+	binary.BigEndian.PutUint16(out[pos:], uint16(len(out)-pos-2))
+
+	return append(out, hello[end:]...)
 }
 
 // mimicExtensions reorders the native serialization, not transport writes. Every
@@ -172,6 +191,14 @@ func (p *ClientHelloProfile) mimicExtensions(raw []byte, fixedLength int, inner 
 	native, err := handshakeExtensions(raw)
 	if err != nil {
 		return nil, err
+	}
+	// With real ECH the native serializer describes only TLS 1.3. The outer hello
+	// must still look like any other, so restore what older versions would use.
+	ech := native[65037]
+	innerHello := slices.Equal(ech, []byte{1})
+	if len(ech) > 0 && !innerHello {
+		native[23], native[35], native[65281], native[11] = []byte{}, []byte{}, []byte{0}, []byte{1, 0}
+		native[43] = []byte{4, 3, 4, 3, 3}
 	}
 	if data, ok := native[43]; ok && len(data) > 0 && p.GreaseVersion != 0 {
 		versions := binary.BigEndian.AppendUint16(nil, p.GreaseVersion)
@@ -195,7 +222,16 @@ func (p *ClientHelloProfile) mimicExtensions(raw []byte, fixedLength int, inner 
 		out = append(out, data...)
 		return nil
 	}
-	for _, ext := range p.Extensions {
+	// An inner hello lists its private extensions first. The rest match the outer
+	// hello, and its encoded form refers to them there instead of repeating them.
+	order := p.Extensions
+	if innerHello {
+		private := func(e ClientHelloExtension) bool { return e.ID == 0 || e.ID == 43 || e.ID == 65037 }
+		order = slices.DeleteFunc(slices.Clone(p.Extensions), func(e ClientHelloExtension) bool { return !private(e) })
+		order = append(order, slices.DeleteFunc(slices.Clone(p.Extensions), private)...)
+	}
+	var shared []byte
+	for _, ext := range order {
 		if ext.ID == 41 || ext.ID == 44 || ext.ID == 21 {
 			continue
 		}
@@ -207,10 +243,19 @@ func (p *ClientHelloProfile) mimicExtensions(raw []byte, fixedLength int, inner 
 			}
 			data, present = ext.Data, true
 		}
+		if present && inner && innerHello && ext.ID != 0 && ext.ID != 43 && ext.ID != 65037 {
+			shared = binary.BigEndian.AppendUint16(shared, ext.ID)
+			continue
+		}
 		if present {
 			if err := add(ext.ID, data); err != nil {
 				return nil, err
 			}
+		}
+	}
+	if len(shared) > 0 {
+		if err := add(0xfd00, append([]byte{byte(len(shared))}, shared...)); err != nil {
+			return nil, err
 		}
 	}
 	if cookie, ok := native[44]; ok {
