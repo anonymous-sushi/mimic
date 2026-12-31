@@ -29,6 +29,8 @@ type Profile struct {
 	Headers             http.Header
 	HeaderOrder         []string
 	ResourceHeaderOrder []string
+	// HTTP1HeaderOrder optionally replaces both static orders over HTTP/1.
+	HTTP1HeaderOrder []string
 	// RequestHeaderOrder optionally computes the order from a request's headers.
 	// It precedes the static orders; nil results leave them in charge. It must be
 	// concurrency-safe.

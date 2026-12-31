@@ -362,7 +362,11 @@ defaults:
 		}
 	}
 	wire.PrepareHeaderOrder(r.Header)
-	order := t.profile.orderedHeaders(r.Header.Get("Sec-Fetch-Mode"))
+	// Only HTTP/1 connections take the order from here.
+	order := t.profile.HTTP1HeaderOrder
+	if order == nil {
+		order = t.profile.orderedHeaders(r.Header.Get("Sec-Fetch-Mode"))
+	}
 	if !secure {
 		// The mode above still tells what kind of request this is.
 		deleteHeaders(r.Header, "sec-fetch-")

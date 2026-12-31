@@ -111,5 +111,22 @@ func New(config Config) (*mimic.Profile, error) {
 			"accept-encoding",
 			"cookie",
 		},
+		// From Safari 18.6 over plain HTTP; the place of the cookie and of the
+		// headers sent only over TLS is assumed to be that of HTTP/2.
+		HTTP1HeaderOrder: []string{
+			"host",
+			"sec-fetch-dest",
+			"user-agent",
+			"upgrade-insecure-requests",
+			"accept",
+			"sec-fetch-site",
+			"sec-fetch-mode",
+			"referer",
+			"accept-language",
+			"priority",
+			"accept-encoding",
+			"cookie",
+			"connection",
+		},
 	}, nil
 }

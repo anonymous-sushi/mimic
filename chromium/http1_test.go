@@ -21,14 +21,15 @@ import (
 	"github.com/saucesteals/mimic/v2"
 	"github.com/saucesteals/mimic/v2/chromium"
 	"github.com/saucesteals/mimic/v2/firefox"
+	"github.com/saucesteals/mimic/v2/safari"
 )
 
 //go:embed testdata/http1.json
 var http1Requests []byte
 
 type http1Recording struct {
-	Chrome, Firefox []http1Request
-	Oversized       []recordedRequest
+	Chrome, Firefox, Safari []http1Request
+	Oversized               []recordedRequest
 }
 
 // http1Request is one request as sent over HTTP/1.1.
@@ -70,6 +71,11 @@ func TestHTTP1Requests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	safari26, err := safari.New(safari.Config{Version: "26.1", Platform: safari.Mac})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Run("Safari", func(t *testing.T) { testHTTP1(t, safari26, recorded.Safari) })
 	t.Run("Chrome", func(t *testing.T) { testHTTP1(t, chrome, recorded.Chrome) })
 	t.Run("Firefox", func(t *testing.T) { testHTTP1(t, fox, recorded.Firefox) })
 }
