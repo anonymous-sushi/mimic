@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -35,6 +36,25 @@ type lossyServer struct {
 	loss     atomic.Int32 // percent
 	http3    *http3.Server
 	requests atomic.Int32 // over HTTP/3
+
+	mu     sync.Mutex
+	tokens []int // sizes of the tokens in the clients' Initial packets
+}
+
+// note records the token of a QUIC version 1 Initial packet.
+func (s *lossyServer) note(packet []byte) {
+	if packet[0]&0xf0 != 0xc0 || len(packet) < 100 {
+		return
+	}
+	at := 6 + int(packet[5])       // after the destination connection ID
+	at += 1 + int(packet[at])      // and the source's
+	size := int(packet[at] & 0x3f) // a variable-length integer
+	if packet[at]>>6 == 1 {
+		size = size<<8 | int(packet[at+1])
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.tokens = append(s.tokens, size)
 }
 
 func newLossyServer(t *testing.T) *lossyServer {
@@ -132,6 +152,7 @@ func (s *lossyServer) relay(front *net.UDPConn, origin *net.UDPAddr) {
 		if err != nil {
 			return
 		}
+		s.note(buffer[:n])
 		back := backs[client.String()]
 		if back == nil {
 			if back, err = net.DialUDP("udp4", nil, origin); err != nil {
@@ -248,6 +269,42 @@ func TestHTTP3Responses(t *testing.T) {
 			t.Errorf("%s %s: %v", test.method, test.path, err)
 		} else if resp.StatusCode != test.status || body != test.body || resp.ProtoMajor != 3 {
 			t.Errorf("%s %s: %s %s %q", test.method, test.path, resp.Proto, resp.Status, body)
+		}
+	}
+}
+
+// TestHTTP3Token checks that a new connection carries the token which the server
+// gave on the last one, unless the transport must not resume sessions.
+func TestHTTP3Token(t *testing.T) {
+	for _, resumes := range []bool{true, false} {
+		server := newLossyServer(t)
+		profile := recordedWebSockets(t)[0].profile(t)
+		profile.ResumeSessions = resumes
+		transport, err := mimic.NewTransport(mimic.Config{Profile: profile, TLS: &tlsx.Config{RootCAs: server.roots}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var had []bool
+		for i := range 3 {
+			server.mu.Lock()
+			server.tokens = nil
+			server.mu.Unlock()
+			for range 2 { // the very first request goes over TCP
+				if _, _, err := do(t, transport, "GET", server.url+"/empty", nil, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			time.Sleep(50 * time.Millisecond) // for the token to arrive
+			transport.CloseIdleConnections()
+			server.mu.Lock()
+			if len(server.tokens) == 0 {
+				t.Fatalf("connection %d: no Initial packets", i)
+			}
+			had = append(had, server.tokens[0] > 0)
+			server.mu.Unlock()
+		}
+		if want := []bool{false, resumes, resumes}; !slices.Equal(had, want) {
+			t.Errorf("sessions %v: tokens %v", resumes, had)
 		}
 	}
 }

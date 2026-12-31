@@ -100,6 +100,10 @@ func newHTTP3Transport(profile *Profile, config *tlsx.Config) *http3Transport {
 	if config.ClientSessionCache != nil {
 		config.ClientSessionCache = tlsx.NewLRUClientSessionCache(0) // TCP sessions are of no use here
 	}
+	var tokens quic.TokenStore
+	if config.ClientSessionCache != nil { // tokens link connections, as sessions do
+		tokens = quic.NewLRUTokenStore(http3MaxEntries, 1)
+	}
 	const maxFieldSection, datagrams = 6, 0x33
 	t.Transport = &http3.Transport{
 		TLSClientConfig: config,
@@ -113,6 +117,8 @@ func newHTTP3Transport(profile *Profile, config *tlsx.Config) *http3Transport {
 			InitialPacketSize:              p.PacketSize,
 			DisablePathMTUDiscovery:        true, // off in browsers
 			EnableDatagrams:                p.setting(datagrams) == 1,
+			// Like browsers, keep the latest token of each server and use it once.
+			TokenStore: tokens,
 		},
 		EnableDatagrams:        p.setting(datagrams) == 1,
 		MaxResponseHeaderBytes: int(p.setting(maxFieldSection)),
