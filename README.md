@@ -87,7 +87,7 @@ fingerprint for unmodeled releases. Request semantics remain the caller's respon
 
 ## Configuration
 
-`mimic.NewTransport` accepts a `mimic.Config` with five fields:
+`mimic.NewTransport` accepts a `mimic.Config` with these fields:
 
 - `Profile`: required. Defines headers, header order, HTTP/2 settings and the
   `ClientHello` factory. Finish configuring it before use; do not mutate it afterward.
@@ -96,6 +96,9 @@ fingerprint for unmodeled releases. Request semantics remain the caller's respon
   verification callbacks and session caching. Nil uses defaults.
 - `ECH`: finds an origin's Encrypted Client Hello keys. See [below](#encrypted-client-hello).
 - `DisableHTTP3`: keeps to TCP. See [below](#http3).
+- `Dialer`: a `*net.Dialer` for a local address, resolver or socket options. Unlike
+  `HTTP.DialContext`, it keeps HTTP/3 and the lookup of ECH keys.
+- `IPVersion`: 4 or 6 to use only that version of IP.
 
 HTTP and TLS configurations are cloned, not modified. Reuse the transport across
 requests and call `CloseIdleConnections` when retiring it. The profile controls
@@ -136,9 +139,28 @@ Chromium 152+ profiles use HTTP/3 like the browser does: for origins that announ
 in DNS or in an `Alt-Svc` header, falling back to TCP when UDP does not get through.
 The packets are checked against recordings of Chrome 158 on Linux.
 
-It is used only for direct connections made with the default dialer. HTTP proxies
-cannot carry it, for browsers either, and SOCKS5 proxies are not used for it.
-`HTTP.ResponseHeaderTimeout` does not apply to it; use a request context.
+It is used only for direct connections, and not with a custom `HTTP.DialContext`; set
+`Config.Dialer` to choose a local address instead. HTTP proxies cannot carry it, for
+browsers either, and SOCKS5 proxies are not used for it. If the network stops passing
+UDP while a connection is open, requests on it wait for the 30-second idle timeout.
+
+### WebSockets
+
+A `GET` with the headers `Connection: Upgrade` and `Upgrade: websocket` opens a WebSocket
+like the browser does: on a connection of its own with HTTP/1.1, or as a stream of an open
+HTTP/2 connection if the server supports that. Either way the response has status 101 and
+a body that is an `io.ReadWriteCloser`, so libraries that take an `http.Client` work:
+
+```go
+conn, _, err := websocket.Dial(ctx, "wss://example.com/feed", &websocket.DialOptions{ // github.com/coder/websocket
+	HTTPClient:      &http.Client{Transport: transport},
+	HTTPHeader:      http.Header{"Origin": {"https://example.com"}, "Accept-Language": {"en-US,en;q=0.9"}},
+	CompressionMode: websocket.CompressionContextTakeover, // browsers always offer it
+})
+```
+
+Chromium and Firefox handshakes match recordings of Chrome 159 and Firefox 162. Safari's
+have not been recorded. Frames are up to the library.
 
 ### Certificates servers leave out
 
@@ -190,7 +212,7 @@ helpers; it is not the size of the entire fork. Browser profiles and protocol
 extensions live in Mimic, while Go's TLS implementation handles certificate
 verification, key exchange and handshake transcripts.
 
-HTTP/3 uses [`quicx`](https://github.com/anonymous-sushi/quicx), a fork of
+HTTP/3 uses [a fork](https://github.com/anonymous-sushi/quic-go) of
 [quic-go](https://github.com/quic-go/quic-go) that runs on `tlsx`.
 
 ## Tests

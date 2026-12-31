@@ -6,13 +6,16 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 
 	tlsx "github.com/saucesteals/tlsx"
 
@@ -46,6 +49,14 @@ type Config struct {
 	// reached through a proxy or a custom dialer are never looked up locally.
 	// It is unused if the profile disables ECH or TLS sets a configuration list.
 	ECH func(ctx context.Context, host string) ([]byte, error)
+	// Dialer optionally opens connections in place of HTTP.DialContext, which must
+	// then be nil. Unlike a DialContext function, it keeps HTTP/3 and the lookup of
+	// ECH keys: UDP sockets follow its LocalAddr, Resolver and control functions.
+	// With a Resolver, there are no lookups besides its own.
+	Dialer *net.Dialer
+	// IPVersion limits connections to IPv4 or IPv6 if it is 4 or 6. With a custom
+	// DialContext, it selects the network passed to it.
+	IPVersion int
 	// DisableHTTP3 keeps to TCP. Otherwise, servers that announce HTTP/3 in DNS or
 	// in an Alt-Svc header get it if the profile has it, like in a browser, but only
 	// over direct connections made with the default dialer.
@@ -57,9 +68,12 @@ type transport struct {
 	profile *Profile
 	ech     echResolver
 	http3   *http3Transport // nil if unused
-	useECH  bool
-	findECH func(ctx context.Context, host string) ([]byte, error)
-	proxy   func(*http.Request) (*url.URL, error)
+	// webSockets opens HTTP/1.1 connections for WebSockets.
+	webSockets func() *http.Transport
+	sessions   http2Sessions
+	useECH     bool
+	findECH    func(ctx context.Context, host string) ([]byte, error)
+	proxy      func(*http.Request) (*url.URL, error)
 }
 
 // NewTransport validates configuration and constructs a reusable transport.
@@ -96,6 +110,23 @@ func NewTransport(options Config) (Transport, error) {
 	useECH := options.Profile.ECH && cfg.EncryptedClientHelloConfigList == nil && cfg.ServerName == "" &&
 		(cfg.MaxVersion == 0 || cfg.MaxVersion >= tls.VersionTLS13)
 	defaultDialer := options.HTTP == nil || base.DialContext == nil && base.Dial == nil
+	if options.Dialer != nil {
+		if !defaultDialer {
+			return nil, errors.New("mimic: both Dialer and HTTP.DialContext are set")
+		}
+		d := *options.Dialer
+		tr.DialContext = d.DialContext
+	}
+	var suffix string
+	switch options.IPVersion {
+	case 0:
+	case 4, 6:
+		suffix = strconv.Itoa(options.IPVersion)
+	default:
+		return nil, fmt.Errorf("mimic: invalid IP version %d", options.IPVersion)
+	}
+	// Whether servers' DNS records may be looked up here.
+	lookups := defaultDialer && (options.Dialer == nil || options.Dialer.Resolver == nil)
 	h2, err := options.Profile.HTTP2.nativeConfig()
 	if err != nil {
 		return nil, err
@@ -110,7 +141,14 @@ func NewTransport(options Config) (Transport, error) {
 	if options.Profile.HTTP3 != nil && !options.DisableHTTP3 && defaultDialer && !tr.DisableKeepAlives &&
 		(tr.Protocols == nil || tr.Protocols.HTTP2()) && (cfg.MaxVersion == 0 || cfg.MaxVersion >= tls.VersionTLS13) {
 		t.http3 = newHTTP3Transport(options.Profile, cfg)
+		t.http3.lookups = lookups
+		t.http3.network = "ip" + suffix
+		t.http3.headerTimeout = tr.ResponseHeaderTimeout
+		if options.Dialer != nil {
+			t.http3.dialer = *options.Dialer
+		}
 	}
+	t.webSockets = sync.OnceValue(t.newWebSockets)
 	tr.TLSNextProto = nil
 	tr.ForceAttemptHTTP2 = true
 	tr.HTTP2 = &h2
@@ -124,8 +162,17 @@ func NewTransport(options Config) (Transport, error) {
 			dial = (&net.Dialer{}).DialContext
 		}
 	}
+	if suffix != "" {
+		anyVersion := dial
+		dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if network == "tcp" {
+				network += suffix
+			}
+			return anyVersion(ctx, network, addr)
+		}
+	}
 	wrap := func(c net.Conn, protocol string) net.Conn {
-		return t.wire(c, protocol, h2.MaxEncoderHeaderTableSize, nil)
+		return t.wire(c, "", protocol, h2.MaxEncoderHeaderTableSize, nil)
 	}
 	proxy := tr.Proxy
 	tr.Proxy = func(req *http.Request) (*url.URL, error) {
@@ -135,7 +182,14 @@ func NewTransport(options Config) (Transport, error) {
 		return proxy(req)
 	}
 	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-		c, err := dial(ctx, network, addr)
+		var proxyURL *url.URL
+		if proxy != nil && openingWebSocket(ctx) {
+			var err error
+			if proxyURL, err = proxy(ctx.Value(requestKey{}).(*http.Request).WithContext(ctx)); err != nil {
+				return nil, err
+			}
+		}
+		c, err := dialTunnel(ctx, dial, tr, t.profile, proxyURL, addr)
 		if err != nil {
 			return nil, err
 		}
@@ -145,7 +199,7 @@ func NewTransport(options Config) (Transport, error) {
 		}
 		return wrap(c, protocol), nil
 	}
-	connect := func(raw net.Conn, addr string, echList []byte) (*browserConn, error) {
+	connect := func(ctx context.Context, raw net.Conn, addr string, echList []byte) (*browserConn, error) {
 		config := cfg.Clone()
 		hello, err := t.profile.ClientHello()
 		if err != nil {
@@ -169,6 +223,14 @@ func NewTransport(options Config) (Transport, error) {
 		}
 		var peerSettings []wire.Setting
 		spec := *hello
+		webSocket := openingWebSocket(ctx)
+		if webSocket || tr.Protocols != nil && !tr.Protocols.HTTP2() {
+			spec.Extensions = slices.DeleteFunc(slices.Clone(spec.Extensions), func(e wire.ClientHelloExtension) bool {
+				// Application settings exist for HTTP/2 only.
+				return e.ID == 17513 || e.ID == 17613 ||
+					webSocket && t.profile.WebSocket != nil && slices.Contains(t.profile.WebSocket.OmitExtensions, e.ID)
+			})
+		}
 		spec.PeerApplicationSettings = func(protocol string, data []byte) error {
 			if protocol != "h2" {
 				return errors.New("mimic: application settings require HTTP/2")
@@ -197,7 +259,9 @@ func NewTransport(options Config) (Transport, error) {
 			}
 		}
 		config.NextProtos = []string{"h2", "http/1.1"}
-		if tr.Protocols != nil {
+		if webSocket {
+			config.NextProtos = []string{"http/1.1"}
+		} else if tr.Protocols != nil {
 			config.NextProtos = nil
 			if tr.Protocols.HTTP2() {
 				config.NextProtos = append(config.NextProtos, "h2")
@@ -212,11 +276,14 @@ func NewTransport(options Config) (Transport, error) {
 			config.MinVersion = 0 // ECH itself requires TLS 1.3.
 		}
 		c := tlsx.Client(raw, config)
-		return handshaker(c, c.HandshakeContext, func() tls.ConnectionState {
+		conn := handshaker(c, c.HandshakeContext, func() tls.ConnectionState {
 			return c.ConnectionState().Standard()
 		}, tr, func(c net.Conn, protocol string) net.Conn {
-			return t.wire(c, protocol, h2.MaxEncoderHeaderTableSize, peerSettings)
-		}), nil
+			return t.wire(c, strings.ToLower(addr), protocol, h2.MaxEncoderHeaderTableSize, peerSettings)
+		})
+		conn.http1 = conn.http1 || webSocket
+
+		return conn, nil
 	}
 	tr.DialTLSContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		req := ctx.Value(requestKey{}).(*http.Request)
@@ -239,7 +306,7 @@ func NewTransport(options Config) (Transport, error) {
 		var pending *echEntry
 		host, eligible := echHost(addr)
 		eligible = eligible && useECH
-		if eligible && options.ECH == nil && defaultDialer && proxyURL == nil {
+		if eligible && options.ECH == nil && lookups && proxyURL == nil {
 			pending = t.ech.lookup(host)
 		}
 		raw, err := dialTunnel(ctx, dial, tr, t.profile, proxyURL, addr)
@@ -258,7 +325,7 @@ func NewTransport(options Config) (Transport, error) {
 				echList = nil
 			}
 		}
-		conn, err := connect(raw, addr, echList)
+		conn, err := connect(ctx, raw, addr, echList)
 		if err != nil {
 			return nil, err
 		}
@@ -282,7 +349,7 @@ func NewTransport(options Config) (Transport, error) {
 		if echList = rejected.RetryConfigList; !usableECH(echList) {
 			echList = nil
 		}
-		if conn, err = connect(raw, addr, echList); err != nil {
+		if conn, err = connect(ctx, raw, addr, echList); err != nil {
 			return nil, err
 		}
 
@@ -302,6 +369,9 @@ func (t *transport) RoundTrip(req *http.Request) (*http.Response, error) {
 			req.Body.Close()
 		}
 		return nil, errors.New("mimic: nil request URL")
+	}
+	if webSocketRequested(req) {
+		return t.roundTripWebSocket(req)
 	}
 	tr := t.http
 	r := req.Clone(context.WithValue(req.Context(), requestKey{}, req))
@@ -386,13 +456,7 @@ defaults:
 		// The mode above still tells what kind of request this is.
 		deleteHeaders(r.Header, "sec-fetch-")
 	}
-	r = r.WithContext(httptrace.WithClientTrace(r.Context(), &httptrace.ClientTrace{
-		GotConn: func(info httptrace.GotConnInfo) {
-			if c, ok := info.Conn.(interface{ Begin([]string) }); ok {
-				c.Begin(order)
-			}
-		},
-	}))
+	r = r.WithContext(httptrace.WithClientTrace(r.Context(), beginTrace(order)))
 	resp, err := t.send(r)
 	if resp != nil {
 		resp.Request = req
@@ -415,10 +479,12 @@ func (t *transport) send(r *http.Request) (*http.Response, error) {
 		var ech []byte
 		if host, ok := echHost(addr); ok {
 			// Only ordinary names on the default port have records.
-			if list, found := t.ech.lookup(host).wait(r.Context()); t.useECH && t.findECH == nil {
-				ech, announced = list, announced || found
-			} else {
+			if t.http3.lookups {
+				list, found := t.ech.lookup(host).wait(r.Context())
 				announced = announced || found
+				if t.useECH && t.findECH == nil {
+					ech = list
+				}
 			}
 			if announced && t.useECH && t.findECH != nil {
 				list, err := t.findECH(r.Context(), host)
@@ -474,13 +540,14 @@ func (t *transport) CloseIdleConnections() {
 	}
 }
 
-func (t *transport) wire(c net.Conn, protocol string, encoderLimit int, peerSettings []wire.Setting) net.Conn {
+func (t *transport) wire(c net.Conn, addr, protocol string, encoderLimit int, peerSettings []wire.Setting) net.Conn {
 	if protocol != "h2" {
 		return &wire.HTTP1Conn{Conn: c, Chromium: t.profile.HTTP2.Chromium}
 	}
 	p := t.profile.HTTP2
 
-	return wire.NewHTTP2(c, wire.HTTP2Config{
+	var conn net.Conn
+	conn = wire.NewHTTP2(c, wire.HTTP2Config{
 		Settings:              p.Settings,
 		PeerSettings:          peerSettings,
 		PseudoHeaderOrder:     p.PseudoHeaderOrder,
@@ -490,8 +557,14 @@ func (t *transport) wire(c net.Conn, protocol string, encoderLimit int, peerSett
 		PriorityWeight:        p.PriorityWeight,
 		HeaderOrder:           t.profile.orderedHeaders,
 		EncoderLimit:          encoderLimit,
+		OnClose:               func() { t.sessions.remove(addr, conn) },
 		StreamWindowIncrement: p.streamWindowIncrement(),
 	})
+	if addr != "" {
+		t.sessions.add(addr, conn)
+	}
+
+	return conn
 }
 
 // chunkedBody limits reads, which net/http turns into DATA frames, to the browser's

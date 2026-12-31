@@ -3,16 +3,19 @@ package mimic
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"time"
 
-	"github.com/anonymous-sushi/quicx"
-	"github.com/anonymous-sushi/quicx/http3"
+	"github.com/anonymous-sushi/quic-go"
+	"github.com/anonymous-sushi/quic-go/http3"
 	"github.com/quic-go/qpack"
 	tlsx "github.com/saucesteals/tlsx"
 
@@ -25,7 +28,10 @@ const (
 	http3Grace = 300 * time.Millisecond
 	// http3Broken is how long HTTP/3 is avoided after a failure. It doubles with
 	// each further one.
-	http3Broken     = 5 * time.Minute
+	http3Broken = 5 * time.Minute
+	// http3Silence is how long a request sent along with the handshake waits for
+	// the server's part of it before it is repeated over TCP. Browsers wait longer.
+	http3Silence    = time.Second
 	http3MaxEntries = 1000
 )
 
@@ -67,6 +73,12 @@ func (p *HTTP3Profile) setting(id uint64) uint64 {
 type http3Transport struct {
 	*http3.Transport
 	profile *Profile
+	// dialer is the caller's; network is ip, ip4 or ip6. Without lookups, only
+	// Alt-Svc tells that a server speaks HTTP/3.
+	dialer        net.Dialer
+	network       string
+	lookups       bool
+	headerTimeout time.Duration
 
 	mu      sync.Mutex
 	servers map[string]*http3Server // by host and port
@@ -136,7 +148,11 @@ func (t *http3Transport) dial(ctx context.Context, addr string, config *tlsx.Con
 		}
 	}
 	t.mu.Unlock()
-	addresses, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	resolver := t.dialer.Resolver
+	if resolver == nil {
+		resolver = net.DefaultResolver
+	}
+	addresses, err := resolver.LookupNetIP(ctx, t.network, host)
 	if err != nil {
 		return nil, err
 	}
@@ -154,8 +170,9 @@ func (t *http3Transport) dial(ctx context.Context, addr string, config *tlsx.Con
 	// One address of each family, in the system's order of preference.
 	var tried [2]bool
 	for _, address := range addresses {
+		address = address.Unmap()
 		family := 0
-		if address.IP.To4() == nil {
+		if address.Is6() {
 			family = 1
 		}
 		if tried[family] {
@@ -171,7 +188,7 @@ func (t *http3Transport) dial(ctx context.Context, addr string, config *tlsx.Con
 		attempt := config.Clone()
 		attempt.CurvePreferences = spec.Groups
 		attempt.Compatibility = spec.Compatibility
-		conn, dialErr := quic.DialAddrEarly(ctx, net.JoinHostPort(address.String(), port), attempt, quicConfig)
+		conn, dialErr := t.connect(ctx, net.JoinHostPort(address.String(), port), attempt, quicConfig)
 		if dialErr == nil {
 			context.AfterFunc(conn.Context(), func() { t.learnRTT(addr, conn.ConnectionStats().SmoothedRTT) })
 			return conn, nil
@@ -183,6 +200,46 @@ func (t *http3Transport) dial(ctx context.Context, addr string, config *tlsx.Con
 	}
 
 	return nil, err
+}
+
+// connect opens a connection on a socket of its own, set up like the dialer's.
+func (t *http3Transport) connect(ctx context.Context, address string, config *tlsx.Config, quicConfig *quic.Config) (*quic.Conn, error) {
+	remote, err := net.ResolveUDPAddr("udp", address)
+	if err != nil {
+		return nil, err
+	}
+	network, local := "udp4", net.UDPAddr{IP: net.IPv4zero}
+	if remote.IP.To4() == nil {
+		network, local.IP = "udp6", net.IPv6zero
+	}
+	switch from := t.dialer.LocalAddr.(type) {
+	case nil:
+	case *net.TCPAddr:
+		if len(from.IP) > 0 {
+			local.IP, local.Zone = from.IP, from.Zone
+		}
+	default:
+		return nil, errors.New("mimic: unsupported local address")
+	}
+	listen := net.ListenConfig{Control: t.dialer.Control}
+	if control := t.dialer.ControlContext; control != nil {
+		listen.Control = func(network, address string, c syscall.RawConn) error {
+			return control(ctx, network, address, c)
+		}
+	}
+	// This fails if the local address is not of the server's family.
+	socket, err := listen.ListenPacket(ctx, network, local.String())
+	if err != nil {
+		return nil, err
+	}
+	conn, err := quic.DialEarly(ctx, socket, remote, config, quicConfig)
+	if err != nil {
+		socket.Close()
+		return nil, err
+	}
+	context.AfterFunc(conn.Context(), func() { socket.Close() })
+
+	return conn, nil
 }
 
 // server returns the entry of an origin, creating it if needed. The caller must
@@ -269,17 +326,147 @@ func (t *http3Transport) roundTrip(r *http.Request, addr string, ech []byte) (*h
 		}
 		return nil, nil
 	}
-	resp, err := t.RoundTrip(r.WithContext(ctx))
-	if _, failed := errors.AsType[*http3.HandshakeError](err); failed && ctx.Err() == nil {
+	sent, abandon := context.WithCancelCause(ctx) // canceled at the end of the response
+	if early && !t.Confirmed(addr) {
+		t.mu.Lock()
+		wait := max(http3Silence, 4*t.server(addr).rtt)
+		t.mu.Unlock()
+		go func() {
+			watch, done := context.WithTimeout(sent, wait)
+			defer done()
+			if t.Connect(watch, addr, true) != nil && errors.Is(watch.Err(), context.DeadlineExceeded) && !t.Confirmed(addr) {
+				abandon(errNoHandshake)
+			}
+		}()
+	}
+	resp, err := t.awaitHeaders(r.WithContext(sent))
+	if context.Cause(sent) == errNoHandshake {
+		if err == nil {
+			resp.Body.Close()
+		}
+		abandon(nil)
 		t.report(addr, false)
 		return nil, nil
 	}
-	if err == nil {
-		t.report(addr, true)
-		t.learn(addr, resp.Header)
+	if err != nil {
+		abandon(nil)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		_, unanswered := errors.AsType[*http3.HandshakeError](err)
+		if unanswered || early && connectionLost(err) {
+			t.report(addr, false)
+			return nil, nil
+		}
+		return nil, err
+	}
+	t.report(addr, true)
+	t.learn(addr, resp.Header)
+	resp.Body = &http3Body{ReadCloser: resp.Body, ctx: ctx, release: func() { abandon(nil) }}
+
+	return resp, nil
+}
+
+// connectionLost reports whether a request failed along with its connection.
+func connectionLost(err error) bool {
+	var idle *quic.IdleTimeoutError
+	var reset *quic.StatelessResetError
+	var transport *quic.TransportError
+	var application *quic.ApplicationError
+
+	return errors.As(err, &idle) || errors.As(err, &reset) || errors.As(err, &transport) || errors.As(err, &application)
+}
+
+// http3Body reports a canceled request like net/http does.
+type http3Body struct {
+	io.ReadCloser
+	ctx     context.Context
+	release func()
+}
+
+func (b *http3Body) Close() error {
+	err := b.ReadCloser.Close()
+	b.release()
+
+	return err
+}
+
+func (b *http3Body) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err != nil && err != io.EOF && b.ctx.Err() != nil {
+		err = b.ctx.Err()
 	}
 
-	return resp, err
+	return n, err
+}
+
+var errNoHandshake = errors.New("mimic: no answer to the QUIC handshake")
+
+// errHeaderTimeout is like the unexported error of net/http.
+var errHeaderTimeout error = headerTimeoutError{}
+
+type headerTimeoutError struct{}
+
+func (headerTimeoutError) Error() string        { return "mimic: timeout awaiting response headers" }
+func (headerTimeoutError) Timeout() bool        { return true }
+func (headerTimeoutError) Temporary() bool      { return true }
+func (headerTimeoutError) Is(target error) bool { return target == context.DeadlineExceeded }
+
+// awaitHeaders sends a request and applies ResponseHeaderTimeout, which starts when
+// the request has been sent.
+func (t *http3Transport) awaitHeaders(r *http.Request) (*http.Response, error) {
+	if t.headerTimeout <= 0 {
+		return t.RoundTrip(r)
+	}
+	ctx, cancel := context.WithCancelCause(r.Context())
+	var decided atomic.Bool // by the timer or the response, whichever is first
+	timer := time.AfterFunc(t.headerTimeout, func() {
+		if decided.CompareAndSwap(false, true) {
+			cancel(errHeaderTimeout)
+		}
+	})
+	defer timer.Stop()
+	r = r.WithContext(ctx)
+	if r.Body != nil && r.Body != http.NoBody {
+		timer.Stop()
+		r.Body = &observedBody{ReadCloser: r.Body, done: sync.OnceFunc(func() { timer.Reset(t.headerTimeout) })}
+	}
+	resp, err := t.RoundTrip(r)
+	if !decided.CompareAndSwap(false, true) {
+		if err == nil {
+			resp.Body.Close()
+		}
+		return nil, errHeaderTimeout
+	}
+	if err != nil {
+		cancel(nil)
+		return nil, err
+	}
+	resp.Body = &observedBody{ReadCloser: resp.Body, done: func() { cancel(nil) }}
+
+	return resp, nil
+}
+
+// observedBody reports the end or the closing of a body.
+type observedBody struct {
+	io.ReadCloser
+	done func()
+}
+
+func (b *observedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err != nil {
+		b.done()
+	}
+
+	return n, err
+}
+
+func (b *observedBody) Close() error {
+	err := b.ReadCloser.Close()
+	b.done()
+
+	return err
 }
 
 // http3Addr returns the origin of a request that HTTP/3 can carry.

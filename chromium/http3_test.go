@@ -10,12 +10,13 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/anonymous-sushi/quicx"
-	"github.com/anonymous-sushi/quicx/http3"
+	"github.com/anonymous-sushi/quic-go"
+	"github.com/anonymous-sushi/quic-go/http3"
 	tlsx "github.com/saucesteals/tlsx"
 
 	"github.com/saucesteals/mimic/v2"
@@ -46,7 +47,28 @@ func http3Server(t *testing.T, quicAnswers bool) (url string, roots *x509.CertPo
 			w.Header().Set("Alt-Svc", fmt.Sprintf(`h3=":%d"; ma=60`, port))
 		}
 		w.Header().Set("X-Cookies", strings.Join(r.Header.Values("Cookie"), "|"))
+		w.Header().Set("X-Client", r.RemoteAddr)
+		query := r.URL.Query()
+		if query.Has("early") {
+			go io.Copy(io.Discard, r.Body)
+		} else if query.Has("drip") {
+			io.Copy(io.Discard, r.Body)
+		}
+		if drips, _ := strconv.Atoi(query.Get("drip")); drips > 0 {
+			for range drips {
+				io.WriteString(w, "drip")
+				w.(http.Flusher).Flush()
+				time.Sleep(100 * time.Millisecond)
+			}
+			return
+		}
 		body, _ := io.ReadAll(r.Body)
+		if wait, _ := time.ParseDuration(query.Get("wait")); wait > 0 {
+			select {
+			case <-r.Context().Done():
+			case <-time.After(wait):
+			}
+		}
 		fmt.Fprintf(w, "%s %s %d %q", r.Proto, r.Method, len(body), r.Header.Get("Sec-Ch-Ua-Platform"))
 	})
 	server := &http.Server{

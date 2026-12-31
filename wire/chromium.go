@@ -192,10 +192,14 @@ func appendUnindexed(dst []byte, field hpack.HeaderField) ([]byte, bool) {
 		index = 4
 	case ":scheme":
 		index = 6
+	case ":protocol":
+		dst = hpack.AppendHuffmanString(append(dst, 0, 0x80|byte(hpack.HuffmanEncodeLength(field.Name))), field.Name)
 	default:
 		return dst, false
 	}
-	dst = append(dst, index)
+	if index != 0 {
+		dst = append(dst, index)
+	}
 	size, huffman := uint64(len(field.Value)), byte(0)
 	if n := hpack.HuffmanEncodeLength(field.Value); n < size {
 		size, huffman = n, 0x80

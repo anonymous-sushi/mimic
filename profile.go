@@ -25,6 +25,9 @@ type Profile struct {
 	HTTP2       *HTTP2Profile
 	// HTTP3 is optional; without it, servers that offer HTTP/3 are not taken up on it.
 	HTTP3 *HTTP3Profile
+	// WebSocket is optional; without it, WebSockets open over HTTP/1.1 only, with
+	// the header order of other requests.
+	WebSocket *WebSocketProfile
 	// Headers supplies defaults without replacing caller headers. When the
 	// profile supplies Accept-Encoding, the transport decodes supported responses
 	// automatically, unless compression is disabled or the request is HEAD/ranged.

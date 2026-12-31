@@ -45,12 +45,16 @@ func (c *http2Conn) sendHeaders() error {
 		}
 		kept = append(kept, field)
 	}
-	fields = kept
-	if c.firefox != nil && slices.ContainsFunc(fields, func(f hpack.HeaderField) bool { return f.Name == ":method" }) &&
+	fields, webSocket := extendConnect(kept)
+	if webSocket {
+		fetchMode = "websocket"
+	}
+	if c.firefox != nil && !webSocket && slices.ContainsFunc(fields, func(f hpack.HeaderField) bool { return f.Name == ":method" }) &&
 		!slices.ContainsFunc(fields, func(f hpack.HeaderField) bool { return f.Name == "te" }) {
 		fields = append(fields, hpack.HeaderField{Name: "te", Value: "trailers"})
 	}
 	c.order = append(c.order[:0], c.config.PseudoHeaderOrder...)
+	c.order = append(c.order, ":protocol")
 	c.order = append(c.order, explicit...)
 	c.order = append(c.order, c.config.HeaderOrder(fetchMode)...)
 	slices.SortStableFunc(fields, func(a, b hpack.HeaderField) int {

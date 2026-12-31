@@ -78,7 +78,7 @@ func http2Profile(majorVersion int) *mimic.HTTP2Profile {
 			switch fetchMode {
 			case "cors", "same-origin": // fetch and XMLHttpRequest
 				return 219
-			case "no-cors": // images and asynchronous scripts
+			case "no-cors", "websocket": // images and asynchronous scripts
 				return 146
 			}
 
@@ -182,9 +182,15 @@ func New(config Config) (*mimic.Profile, error) {
 	}
 
 	return &mimic.Profile{
-		ClientHello:         getSpec,
-		HTTP2:               http2Profile(majorVersionNumber),
-		HTTP3:               http3Profile(majorVersionNumber, anchors),
+		ClientHello: getSpec,
+		HTTP2:       http2Profile(majorVersionNumber),
+		HTTP3:       http3Profile(majorVersionNumber, anchors),
+		WebSocket: &mimic.WebSocketProfile{
+			Headers:         http.Header{"Pragma": {"no-cache"}, "Cache-Control": {"no-cache"}},
+			HeaderOrder:     slices.Clone(webSocketHeaderOrder),
+			CloseEndsStream: true,
+			WindowBits:      true,
+		},
 		Headers:             headers,
 		HeaderOrder:         slices.Clone(chromeHeaderOrder),
 		ResourceHeaderOrder: slices.Clone(chromeResourceHeaderOrder),
@@ -194,6 +200,23 @@ func New(config Config) (*mimic.Profile, error) {
 		ResumeSessions: true,
 		ECH:            majorVersionNumber >= 120,
 	}, nil
+}
+
+var webSocketHeaderOrder = []string{
+	"host",
+	"connection",
+	"pragma",
+	"cache-control",
+	"user-agent",
+	"upgrade",
+	"origin",
+	"sec-websocket-version",
+	"accept-encoding",
+	"accept-language",
+	"cookie",
+	"sec-websocket-key",
+	"sec-websocket-extensions",
+	"sec-websocket-protocol",
 }
 
 var chromeHeaderOrder = []string{

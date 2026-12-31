@@ -90,6 +90,18 @@ func New(config Config) (*mimic.Profile, error) {
 			PriorityWeight:      priorityWeight,
 			Firefox:             true,
 		},
+		WebSocket: &mimic.WebSocketProfile{
+			Headers: http.Header{
+				"Accept":         {"*/*"},
+				"Sec-Fetch-Dest": {"empty"},
+				"Sec-Fetch-Mode": {"websocket"},
+				"Pragma":         {"no-cache"},
+				"Cache-Control":  {"no-cache"},
+			},
+			HeaderOrder:    slices.Clone(webSocketHeaderOrder),
+			FetchSite:      true,
+			OmitExtensions: []uint16{27},
+		},
 		Headers: http.Header{
 			"Accept-Encoding": {"gzip, deflate, br, zstd"},
 			"User-Agent": {fmt.Sprintf(
@@ -101,6 +113,27 @@ func New(config Config) (*mimic.Profile, error) {
 		RequestHeaderOrder: requestHeaderOrder,
 		ResumeSessions:     true,
 	}, nil
+}
+
+var webSocketHeaderOrder = []string{
+	"host",
+	"user-agent",
+	"accept",
+	"accept-language",
+	"accept-encoding",
+	"sec-websocket-version",
+	"origin",
+	"sec-websocket-protocol",
+	"sec-websocket-extensions",
+	"sec-websocket-key",
+	"connection",
+	"cookie",
+	"sec-fetch-dest",
+	"sec-fetch-mode",
+	"sec-fetch-site",
+	"pragma",
+	"cache-control",
+	"upgrade",
 }
 
 // priorityWeight returns the HTTP/2 weight (minus one) of a request.

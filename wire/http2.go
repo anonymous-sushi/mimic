@@ -7,6 +7,7 @@ import (
 	"net"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"golang.org/x/net/http2/hpack"
 )
@@ -40,6 +41,8 @@ type http2Conn struct {
 	lastKind              byte           // previous frame in the current write by net/http
 	ready                 chan struct{}
 	readyOnce             sync.Once
+	webSockets            atomic.Bool
+	closing, closed       atomic.Bool
 }
 
 // session adapts net/http's frames to a browser's schedule.
@@ -62,6 +65,8 @@ type HTTP2Config struct {
 	PriorityWeight func(fetchMode, priority string) uint8
 	HeaderOrder    func(fetchMode string) []string
 	EncoderLimit   int
+	// OnClose is optional and called once.
+	OnClose func()
 	// PeerSettings comes from ParseHTTP2Settings; nil means no ALPS SETTINGS.
 	// Call Begin before sending requests to await native application.
 	PeerSettings []Setting
@@ -144,6 +149,9 @@ func (c *http2Conn) settingsReady() {
 }
 
 func (c *http2Conn) Close() error {
+	if !c.closed.Swap(true) && c.config.OnClose != nil {
+		c.config.OnClose()
+	}
 	c.settingsReady()
 
 	return c.Conn.Close()
@@ -194,6 +202,9 @@ func (c *http2Conn) Read(p []byte) (int, error) {
 		if settings && (len(c.incoming)-9)%6 == 0 && binary.BigEndian.Uint32(c.incoming[5:9])&0x7fffffff == 0 {
 			c.tableMu.Lock()
 			for data := c.incoming[9:]; len(data) >= 6; data = data[6:] {
+				if binary.BigEndian.Uint16(data) == 8 {
+					c.webSockets.Store(binary.BigEndian.Uint32(data[2:]) == 1)
+				}
 				if binary.BigEndian.Uint16(data) == 1 {
 					// Chromium announces only an actual change of size.
 					if c.chromium != nil && min(binary.BigEndian.Uint32(data[2:]), uint32(c.config.EncoderLimit)) == c.tableSize {
@@ -206,6 +217,9 @@ func (c *http2Conn) Read(p []byte) (int, error) {
 				}
 			}
 			c.tableMu.Unlock()
+		}
+		if kind == 7 {
+			c.closing.Store(true)
 		}
 		if c.session != nil {
 			c.session.received(kind, flags, binary.BigEndian.Uint32(c.incoming[5:9])&0x7fffffff)

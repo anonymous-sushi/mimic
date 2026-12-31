@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/andybalholm/brotli v1.3.0
-	github.com/anonymous-sushi/quicx v0.0.0
+	github.com/anonymous-sushi/quic-go v0.0.0-20261231050032-bdc704715c9c
 	github.com/klauspost/compress v1.21.0
 	github.com/quic-go/qpack v0.6.0
 	github.com/saucesteals/tlsx v0.1.1
@@ -16,7 +16,3 @@ require (
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 )
-
-replace github.com/anonymous-sushi/quicx => /root/quicx
-
-replace github.com/saucesteals/tlsx => /root/tlsx
