@@ -20,7 +20,7 @@ func TestTableOrder(t *testing.T) {
 		names := slices.DeleteFunc(slices.Sorted(slices.Values(want)), func(name string) bool {
 			return slices.Contains(scriptHeaders, name)
 		})
-		if got := tableOrder(append(names, scriptHeaders...)); !slices.Equal(got, want) {
+		if got := tableOrder(append(names, scriptHeaders...), nameHash, 0); !slices.Equal(got, want) {
 			t.Errorf("\n got %q\nwant %q", got, want)
 		}
 	}

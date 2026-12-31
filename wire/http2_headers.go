@@ -46,6 +46,10 @@ func (c *http2Conn) sendHeaders() error {
 		kept = append(kept, field)
 	}
 	fields = kept
+	if c.firefox != nil && slices.ContainsFunc(fields, func(f hpack.HeaderField) bool { return f.Name == ":method" }) &&
+		!slices.ContainsFunc(fields, func(f hpack.HeaderField) bool { return f.Name == "te" }) {
+		fields = append(fields, hpack.HeaderField{Name: "te", Value: "trailers"})
+	}
 	c.order = append(c.order[:0], c.config.PseudoHeaderOrder...)
 	c.order = append(c.order, explicit...)
 	c.order = append(c.order, c.config.HeaderOrder(fetchMode)...)
@@ -55,6 +59,10 @@ func (c *http2Conn) sendHeaders() error {
 	c.tableMu.Lock()
 	c.encoded.Reset()
 	for i, field := range fields {
+		if c.firefox != nil {
+			c.encoded.Write(c.firefoxEncoder.append(c.encoded.AvailableBuffer(), field))
+			continue
+		}
 		// A table size update must come first, which only the encoder can write.
 		if c.chromium != nil && (i > 0 || !c.resized) {
 			if literal, ok := appendUnindexed(c.encoded.AvailableBuffer(), field); ok {
@@ -70,6 +78,9 @@ func (c *http2Conn) sendHeaders() error {
 
 	request := len(fields) > 0 && strings.HasPrefix(fields[0].Name, ":")
 	var ping uint64
+	if c.firefox != nil && request {
+		c.firefox.open(c.headerStream)
+	}
 	if c.chromium != nil && !request {
 		c.chromium.sent(1, c.headerFlags, c.headerStream)
 	}

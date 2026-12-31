@@ -15,8 +15,9 @@ var scriptHeaders = []string{"sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platfor
 //
 // Blink keeps the headers known to a page in a hash table and sends them in table
 // order, so the position of each depends on which others are present. The network
-// stack adds the rest around them in a fixed order.
-func requestHeaderOrder(header http.Header) []string {
+// stack adds the rest around them in a fixed order. Versions before 124 hash names
+// differently and copy the table before sending it.
+func requestHeaderOrder(header http.Header, major int) []string {
 	mode := header.Get("Sec-Fetch-Mode")
 	if mode == "" || mode == "navigate" {
 		return nil
@@ -24,7 +25,7 @@ func requestHeaderOrder(header http.Header) []string {
 	first := slices.Index(chromeResourceHeaderOrder, "sec-ch-ua-platform")
 	last := slices.Index(chromeResourceHeaderOrder, "accept")
 	before, after := chromeResourceHeaderOrder[:first], chromeResourceHeaderOrder[last:]
-	var script []string
+	var script, network []string
 	for name, values := range header {
 		name = strings.ToLower(name)
 		value := strings.Join(values, ", ")
@@ -36,49 +37,94 @@ func requestHeaderOrder(header http.Header) []string {
 			if value == "*/*" || mode != "cors" && mode != "same-origin" {
 				continue
 			}
+		case name == "range" || value == "no-store" && header.Get("If-None-Match") != "":
+			// The network stack places these, but they still take up a slot.
+			network = append(network, name)
 		case name == "cache-control" || name == "pragma":
 			// These values come from reloads and cache modes, not from scripts.
 			if value == "no-cache" || value == "max-age=0" {
 				continue
 			}
-		case name == "range" || slices.Contains(before, name) || slices.Contains(after, name):
+		case strings.HasPrefix(name, "if-") && header.Get("Cache-Control") != "":
+			// A script's validators bypass the cache, unlike those the cache adds.
+		case slices.Contains(before, name) || slices.Contains(after, name):
 			continue
 		}
 		script = append(script, name)
 	}
 	slices.Sort(script)
 
-	table := tableOrder(append(script, scriptHeaders...))
-	before = slices.DeleteFunc(slices.Clone(before), func(name string) bool { return slices.Contains(table, name) })
+	hash, copies := nameHash, 0
+	if major < 124 {
+		hash, copies = oldNameHash, 1
+	}
+	table := tableOrder(append(script, scriptHeaders...), hash, copies)
+	table = slices.DeleteFunc(table, func(name string) bool { return slices.Contains(network, name) })
+	known := func(name string) bool { return slices.Contains(table, name) }
+	before = slices.DeleteFunc(slices.Clone(before), known)
+	after = slices.DeleteFunc(slices.Clone(after), known)
 
 	return slices.Concat(before, table, after)
 }
 
 // tableOrder inserts names into Blink's open-addressing hash table and lists them
 // by bucket. Quadratic probing and doubling at half load follow WTF::HashTable.
-func tableOrder(names []string) []string {
+// Copying a table inserts its names again in bucket order.
+func tableOrder(names []string, hash func(string) int, copies int) []string {
 	table := make([]string, 8)
 	insert := func(name string) {
-		i := nameHash(name)
+		i := hash(name)
 		for step := 1; table[i&(len(table)-1)] != ""; step++ {
 			i += step
 		}
 		table[i&(len(table)-1)] = name
 	}
-	for n, name := range names {
-		insert(name)
-		if (n+1)*2 >= len(table) {
-			old := table
-			table = make([]string, 2*len(old))
-			for _, name := range old {
-				if name != "" {
-					insert(name)
-				}
+	rebuild := func(size int) {
+		old := table
+		table = make([]string, size)
+		for _, name := range old {
+			if name != "" {
+				insert(name)
 			}
 		}
 	}
+	for n, name := range names {
+		insert(name)
+		if (n+1)*2 >= len(table) {
+			rebuild(2 * len(table))
+		}
+	}
+	for range copies {
+		rebuild(len(table))
+	}
 
 	return slices.DeleteFunc(table, func(name string) bool { return name == "" })
+}
+
+// oldNameHash is the string hash of earlier versions, Paul Hsieh's SuperFastHash
+// reduced to 24 bits.
+func oldNameHash(name string) int {
+	hash := uint32(0x9e3779b9)
+	for ; len(name) >= 2; name = name[2:] {
+		hash += uint32(name[0])
+		hash = hash<<16 ^ uint32(name[1])<<11 ^ hash
+		hash += hash >> 11
+	}
+	if len(name) == 1 {
+		hash += uint32(name[0])
+		hash ^= hash << 11
+		hash += hash >> 17
+	}
+	hash ^= hash << 3
+	hash += hash >> 5
+	hash ^= hash << 2
+	hash += hash >> 15
+	hash ^= hash << 10
+	if hash &= 0xffffff; hash == 0 {
+		return 0x800000
+	}
+
+	return int(hash)
 }
 
 // nameHash is Blink's case-insensitive string hash: rapidhash of the UTF-16 text,

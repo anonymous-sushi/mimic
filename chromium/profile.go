@@ -72,8 +72,18 @@ func http2Profile(majorVersion int) *mimic.HTTP2Profile {
 		Chromium: true,
 	}
 	// Chromium 124 introduced the Priority header, which exposes the urgency.
-	if majorVersion >= 124 {
-		profile.PriorityWeight = priorityWeight
+	profile.PriorityWeight = priorityWeight
+	if majorVersion < 124 {
+		profile.PriorityWeight = func(fetchMode, _ string) uint8 {
+			switch fetchMode {
+			case "cors", "same-origin": // fetch and XMLHttpRequest
+				return 219
+			case "no-cors": // images and asynchronous scripts
+				return 146
+			}
+
+			return 255
+		}
 	}
 
 	return profile
@@ -119,7 +129,10 @@ func New(config Config) (*mimic.Profile, error) {
 		)
 	}
 
-	getSpec := func() (*wire.ClientHelloProfile, error) { return clientHello(majorVersionNumber, platform) }
+	anchors := trustAnchors(brand, majorVersionNumber)
+	getSpec := func() (*wire.ClientHelloProfile, error) {
+		return clientHello(majorVersionNumber, platform, anchors)
+	}
 
 	var agent, platformName string
 	mobile, suffix := "?0", ""
@@ -155,26 +168,28 @@ func New(config Config) (*mimic.Profile, error) {
 	if majorVersionNumber >= 123 {
 		acceptEncoding += ", zstd"
 	}
-	var headerOrder func(http.Header) []string
-	if majorVersionNumber >= 131 {
-		headerOrder = requestHeaderOrder
+	headers := http.Header{
+		"Accept-Encoding":    {acceptEncoding},
+		"Sec-Ch-Ua":          {clientHintUA(brand, majorVersion, majorVersionNumber)},
+		"Sec-Ch-Ua-Mobile":   {mobile},
+		"Sec-Ch-Ua-Platform": {fmt.Sprintf("%q", platformName)},
+		"User-Agent":         {userAgent},
+	}
+	if brand == Brave {
+		headers.Set("Sec-Gpc", "1")
 	}
 
 	return &mimic.Profile{
-		ClientHello: getSpec,
-		HTTP2:       http2Profile(majorVersionNumber),
-		Headers: http.Header{
-			"Accept-Encoding":    {acceptEncoding},
-			"Sec-Ch-Ua":          {clientHintUA(brand, majorVersion, majorVersionNumber)},
-			"Sec-Ch-Ua-Mobile":   {mobile},
-			"Sec-Ch-Ua-Platform": {fmt.Sprintf("%q", platformName)},
-			"User-Agent":         {userAgent},
-		},
+		ClientHello:         getSpec,
+		HTTP2:               http2Profile(majorVersionNumber),
+		Headers:             headers,
 		HeaderOrder:         slices.Clone(chromeHeaderOrder),
 		ResourceHeaderOrder: slices.Clone(chromeResourceHeaderOrder),
-		RequestHeaderOrder:  headerOrder,
-		ResumeSessions:      true,
-		ECH:                 majorVersionNumber >= 120,
+		RequestHeaderOrder: func(header http.Header) []string {
+			return requestHeaderOrder(header, majorVersionNumber)
+		},
+		ResumeSessions: true,
+		ECH:            majorVersionNumber >= 120,
 	}, nil
 }
 
@@ -192,6 +207,7 @@ var chromeHeaderOrder = []string{
 	"user-agent",
 	"origin",
 	"accept",
+	"sec-gpc",
 	"sec-fetch-site",
 	"sec-fetch-mode",
 	"sec-fetch-user",
@@ -220,6 +236,7 @@ var chromeResourceHeaderOrder = []string{
 	"content-type",
 	"sec-ch-ua-mobile",
 	"accept",
+	"sec-gpc",
 	"origin",
 	"sec-fetch-site",
 	"sec-fetch-mode",

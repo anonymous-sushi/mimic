@@ -4,14 +4,16 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"math/big"
+	mathrand "math/rand/v2"
 	"slices"
+	"strings"
 
 	tlsx "github.com/saucesteals/tlsx"
 
 	"github.com/saucesteals/mimic/v2/wire"
 )
 
-func clientHello(major int, platform Platform) (*wire.ClientHelloProfile, error) {
+func clientHello(major int, platform Platform, anchors []byte) (*wire.ClientHelloProfile, error) {
 	// Android enabled post-quantum key agreement by default in Chromium 133.
 	hybrid := major >= 131 && (platform != Android || major >= 133)
 	group, first, last := wire.GREASE(), wire.GREASE(), wire.GREASE()
@@ -84,8 +86,8 @@ func clientHello(major int, platform Platform) (*wire.ClientHelloProfile, error)
 		}
 		middle = append(middle, wire.ClientHelloExtension{ID: 65037, Data: ech})
 	}
-	if major >= 152 {
-		middle = append(middle, wire.ClientHelloExtension{ID: 0xca34, Data: trustAnchors()})
+	if anchors != nil {
+		middle = append(middle, wire.ClientHelloExtension{ID: 0xca34, Data: anchors})
 	}
 	// Use the fixed pre-rollout order for 107–109; permutation is standard from 110.
 	if major >= 110 {
@@ -106,11 +108,27 @@ func clientHello(major int, platform Platform) (*wire.ClientHelloProfile, error)
 	return p, nil
 }
 
-func trustAnchors() []byte {
-	data := make([]byte, 2, 2+len(trustAnchorIDs))
-	binary.BigEndian.PutUint16(data, uint16(len(trustAnchorIDs)))
+// trustAnchors lists the roots Google Chrome trusts, or nil for browsers that do
+// not say. The first versions to list them did so in an order fixed at startup.
+func trustAnchors(brand Brand, major int) []byte {
+	if brand != Chrome || major < 152 {
+		return nil
+	}
+	list := trustAnchorIDs
+	if major == 152 {
+		list += "\x04\xd6\x79\x09\x02" + "\x04\xd6\x79\x09\x03" + "\x04\xd6\x79\x09\x09" + "\x04\xd6\x79\x09\x0e"
+	}
+	if major < 154 {
+		var ids []string
+		for rest := list; rest != ""; {
+			n := 1 + int(rest[0])
+			ids, rest = append(ids, rest[:n]), rest[n:]
+		}
+		mathrand.Shuffle(len(ids), func(i, j int) { ids[i], ids[j] = ids[j], ids[i] })
+		list = strings.Join(ids, "")
+	}
 
-	return append(data, trustAnchorIDs...)
+	return append(binary.BigEndian.AppendUint16(nil, uint16(len(list))), list...)
 }
 
 // Chromium's non-MTC trust-anchor IDs, each prefixed by its one-byte length.

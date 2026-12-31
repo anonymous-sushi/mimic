@@ -18,6 +18,7 @@ const (
 // chromiumSession reproduces how Chromium schedules frames within a connection.
 // Reads and writes run concurrently, so mu guards every field.
 type chromiumSession struct {
+	pingACKs
 	mu           sync.Mutex
 	streamWindow uint32
 	window       receiveWindow
@@ -25,7 +26,6 @@ type chromiumSession struct {
 	lastRead     time.Time
 	pingID       uint64
 	pinging      bool
-	acks         []byte // PING ACK frames owed to net/http
 }
 
 type chromiumStream struct {
@@ -152,16 +152,22 @@ func (s *chromiumSession) credit(id, increment uint32) uint32 {
 	return increment
 }
 
+// pingACKs holds PING ACK frames owed to net/http.
+type pingACKs struct {
+	mu   sync.Mutex
+	acks []byte
+}
+
 // absorbPing answers net/http's PING locally. net/http sends one with every
-// RST_STREAM to count cancelled requests; Chromium does not.
-func (s *chromiumSession) absorbPing(payload []byte) {
+// RST_STREAM to count cancelled requests; browsers do not.
+func (s *pingACKs) absorbPing(payload []byte) {
 	s.mu.Lock()
 	s.acks = append(s.acks, 0, 0, 8, 6, 1, 0, 0, 0, 0)
 	s.acks = append(s.acks, payload...)
 	s.mu.Unlock()
 }
 
-func (s *chromiumSession) takeACKs() []byte {
+func (s *pingACKs) takeACKs() []byte {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	acks := s.acks

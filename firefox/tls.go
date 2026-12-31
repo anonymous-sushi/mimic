@@ -7,7 +7,7 @@ import (
 )
 
 func clientHello() (*wire.ClientHelloProfile, error) {
-	ech, err := wire.GREASEEncryptedClientHello([]uint16{239}, []uint16{1, 3})
+	ech, err := wire.GREASEEncryptedClientHello([]uint16{4096}, []uint16{1, 3})
 	if err != nil {
 		return nil, err
 	}
@@ -39,6 +39,7 @@ func clientHello() (*wire.ClientHelloProfile, error) {
 		},
 		KeyShares:             []tlsx.CurveID{tlsx.X25519MLKEM768, tlsx.X25519, tlsx.CurveP256},
 		ReuseHybridKey:        true,
+		NSS:                   true,
 		DecompressCertificate: wire.DecompressCertificate,
 		Extensions: []wire.ClientHelloExtension{
 			{ID: 0},

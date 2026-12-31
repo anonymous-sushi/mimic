@@ -31,11 +31,24 @@ type http2Conn struct {
 	writeErr              error
 	peerSettings          []byte
 	settingsACKs          int
+	session               session
 	chromium              *chromiumSession
-	resized               bool // the encoder owes a table size update; guarded by tableMu
-	lastKind              byte // previous frame in the current write by net/http
+	firefox               *firefoxSession
+	firefoxEncoder        firefoxEncoder // guarded by tableMu
+	resized               bool           // the encoder owes a table size update; guarded by tableMu
+	lastKind              byte           // previous frame in the current write by net/http
 	ready                 chan struct{}
 	readyOnce             sync.Once
+}
+
+// session adapts net/http's frames to a browser's schedule.
+type session interface {
+	read()
+	received(kind, flags byte, stream uint32)
+	sent(kind, flags byte, stream uint32)
+	credit(stream, increment uint32) uint32
+	absorbPing(payload []byte)
+	takeACKs() []byte
 }
 
 // HTTP2Config contains only the serialization options owned by the wire adapter.
@@ -56,6 +69,9 @@ type HTTP2Config struct {
 	// Chromium reproduces Chromium's stream dependencies, flow-control pacing,
 	// PING use and HPACK indexing.
 	Chromium bool
+	// Firefox reproduces Firefox's stream numbering, flow-control pacing, PING use,
+	// HPACK indexing and "te" header.
+	Firefox bool
 }
 
 // Setting is an HTTP/2 setting identifier and value in wire order.
@@ -66,6 +82,9 @@ type Setting struct {
 
 // NewHTTP2 wraps a connection with browser-specific HTTP/2 serialization.
 func NewHTTP2(conn net.Conn, config HTTP2Config) net.Conn {
+	if config.Firefox {
+		conn = &shiftedStreams{Conn: conn, offset: 2}
+	}
 	c := &http2Conn{
 		Conn:   conn,
 		config: config,
@@ -79,6 +98,12 @@ func NewHTTP2(conn net.Conn, config HTTP2Config) net.Conn {
 
 	if config.Chromium {
 		c.chromium = newChromiumSession(config.Settings)
+		c.session = c.chromium
+	}
+	if config.Firefox {
+		c.firefox = newFirefoxSession()
+		c.session = c.firefox
+		c.firefoxEncoder.max = 4096
 	}
 	if config.PeerSettings != nil {
 		c.ready = make(chan struct{})
@@ -125,17 +150,17 @@ func (c *http2Conn) Close() error {
 func (c *http2Conn) Read(p []byte) (int, error) {
 	var n int
 	var err error
-	if c.chromium != nil && len(c.peerSettings) == 0 && len(c.incoming) == 0 {
+	if c.session != nil && len(c.peerSettings) == 0 && len(c.incoming) == 0 {
 		// Between frames, deliver replies the peer never had to send.
-		c.peerSettings = c.chromium.takeACKs()
+		c.peerSettings = c.session.takeACKs()
 	}
 	if len(c.peerSettings) > 0 {
 		n = copy(p, c.peerSettings)
 		c.peerSettings = c.peerSettings[n:]
 	} else {
 		n, err = c.Conn.Read(p)
-		if c.chromium != nil && n > 0 {
-			c.chromium.read()
+		if c.session != nil && n > 0 {
+			c.session.read()
 		}
 	}
 	if err != nil {
@@ -170,12 +195,13 @@ func (c *http2Conn) Read(p []byte) (int, error) {
 				if binary.BigEndian.Uint16(data) == 1 {
 					c.encoder.SetMaxDynamicTableSize(binary.BigEndian.Uint32(data[2:]))
 					c.resized = true
+					c.firefoxEncoder.setMax(binary.BigEndian.Uint32(data[2:]))
 				}
 			}
 			c.tableMu.Unlock()
 		}
-		if c.chromium != nil {
-			c.chromium.received(kind, flags, binary.BigEndian.Uint32(c.incoming[5:9])&0x7fffffff)
+		if c.session != nil {
+			c.session.received(kind, flags, binary.BigEndian.Uint32(c.incoming[5:9])&0x7fffffff)
 		}
 		c.incoming = c.incoming[:0]
 	}
@@ -258,18 +284,18 @@ func (c *http2Conn) Write(p []byte) (n int, err error) {
 				c.headerBlock = c.headerBlock[:0]
 				c.headerStream = 0
 			}
-		case c.chromium != nil && kind == 8 && length == 4:
-			increment := c.chromium.credit(stream, binary.BigEndian.Uint32(raw[9:]))
+		case c.session != nil && kind == 8 && length == 4:
+			increment := c.session.credit(stream, binary.BigEndian.Uint32(raw[9:]))
 			if increment != 0 {
 				if err := c.writeFrame(8, 0, stream, binary.BigEndian.AppendUint32(nil, increment)); err != nil {
 					return 0, err
 				}
 			}
-		case c.chromium != nil && kind == 6 && flags == 0 && length == 8 && c.lastKind == 3:
-			c.chromium.absorbPing(raw[9:])
+		case c.session != nil && kind == 6 && flags == 0 && length == 8 && c.lastKind == 3:
+			c.session.absorbPing(raw[9:])
 		default:
-			if c.chromium != nil {
-				c.chromium.sent(kind, flags, stream)
+			if c.session != nil {
+				c.session.sent(kind, flags, stream)
 			}
 			// Preserve native batches of flow-control updates in one TLS write.
 			// Splitting each frame adds a TLS record and socket write per update.

@@ -28,7 +28,11 @@ type ClientHelloProfile struct {
 	GreaseKeyShare              tlsx.CurveID
 	GreaseVersion               uint16
 	// Padding pads a 256..511-byte ClientHello to 512 bytes when extension 21 is present.
-	Padding             bool
+	Padding bool
+	// NSS reproduces Firefox's resumption: a TLS 1.3 ticket replaces the session ticket
+	// extension, and an Encrypted Client Hello placeholder is sized like a real one.
+	// Its Data must then hold the largest payload.
+	NSS                 bool
 	ApplicationSettings map[string][]byte
 	// PeerApplicationSettings receives authenticated ALPS before the client flight.
 	// The callback must validate and apply settings for the negotiated protocol.
@@ -242,6 +246,12 @@ func (p *ClientHelloProfile) mimicExtensions(raw []byte, fixedLength int, inner 
 				continue
 			}
 			data, present = ext.Data, true
+			if p.NSS && ext.ID == 65037 {
+				data = nssPlaceholder(data, len(native[41]))
+			}
+		}
+		if p.NSS && ext.ID == 35 && len(native[41]) > 0 {
+			continue
 		}
 		if present && inner && innerHello && ext.ID != 0 && ext.ID != 43 && ext.ID != 65037 {
 			shared = binary.BigEndian.AppendUint16(shared, ext.ID)
@@ -323,6 +333,20 @@ func marshalSettings(codepoint uint16, settings []byte) ([]byte, error) {
 	data = binary.BigEndian.AppendUint16(data, uint16(len(settings)))
 
 	return append(data, settings...), nil
+}
+
+// nssPlaceholder shortens an Encrypted Client Hello placeholder to the size NSS
+// computes from a padded inner ClientHello, which includes any pre-shared key.
+func nssPlaceholder(data []byte, psk int) []byte {
+	size := 217
+	if psk > 0 {
+		size += 4 + psk
+	}
+	size = min((size+31)/32*32+16, len(data)-42)
+	out := slices.Clone(data[:42+size])
+	binary.BigEndian.PutUint16(out[40:], uint16(size))
+
+	return out
 }
 
 // GREASE returns a random RFC 8701 reserved value.

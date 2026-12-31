@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/saucesteals/mimic/v2"
 )
@@ -81,9 +83,12 @@ func New(config Config) (*mimic.Profile, error) {
 			Config: http.HTTP2Config{
 				MaxReceiveBufferPerConnection: 12517377,
 				MaxEncoderHeaderTableSize:     65536,
+				SendPingTimeout:               58 * time.Second,
 			},
 			StreamReceiveWindow: 12582912,
 			Priority:            &mimic.HTTP2Priority{Weight: 41},
+			PriorityWeight:      priorityWeight,
+			Firefox:             true,
 		},
 		Headers: http.Header{
 			"Accept-Encoding": {"gzip, deflate, br, zstd"},
@@ -92,21 +97,70 @@ func New(config Config) (*mimic.Profile, error) {
 				agent, userAgentVersion, gecko, userAgentVersion,
 			)},
 		},
-		HeaderOrder: []string{
-			"host",
-			"user-agent",
-			"accept",
-			"accept-language",
-			"accept-encoding",
-			"referer",
-			"connection",
-			"cookie",
-			"upgrade-insecure-requests",
-			"sec-fetch-dest",
-			"sec-fetch-mode",
-			"sec-fetch-site",
-			"sec-fetch-user",
-			"priority",
-		},
+		HeaderOrder:        headerOrder(nil, false),
+		RequestHeaderOrder: requestHeaderOrder,
+		ResumeSessions:     true,
 	}, nil
+}
+
+// priorityWeight returns the HTTP/2 weight (minus one) of a request.
+func priorityWeight(fetchMode, priority string) uint8 {
+	urgency, _, _ := strings.Cut(priority, ",")
+	switch {
+	case (fetchMode == "" || fetchMode == "navigate") && (urgency == "" || urgency == "u=0"):
+		return 41
+	case fetchMode == "no-cors" && urgency >= "u=4": // images
+		return 13
+	}
+
+	return 21
+}
+
+// requestHeaderOrder places headers that a script set. Firefox keeps the script's
+// own order, which http.Header does not: callers can state it with HeaderOrderKey.
+func requestHeaderOrder(header http.Header) []string {
+	known := headerOrder(nil, false)
+	var script []string
+	for name, values := range header {
+		name = strings.ToLower(name)
+		value := strings.Join(values, ", ")
+		network := slices.Contains(known, name)
+		if name == "pragma" || name == "cache-control" {
+			network = value == "no-cache" || value == "max-age=0"
+		}
+		if !network && !strings.HasSuffix(name, ":") {
+			script = append(script, name)
+		}
+	}
+	slices.Sort(script)
+
+	return headerOrder(script, header.Get("X-Requested-With") != "")
+}
+
+// headerOrder lists a request's headers around those a script set. XMLHttpRequest
+// sets them before the referrer is known, fetch after.
+func headerOrder(script []string, xhr bool) []string {
+	content := slices.Concat(script, []string{"content-type", "content-length", "origin"})
+	order := []string{"host", "user-agent", "accept", "accept-language", "accept-encoding"}
+	if xhr {
+		order = append(append(order, content...), "referer")
+	} else {
+		order = append(append(order, "referer"), content...)
+	}
+
+	return append(order,
+		"connection",
+		"cookie",
+		"upgrade-insecure-requests",
+		"sec-fetch-dest",
+		"sec-fetch-mode",
+		"sec-fetch-site",
+		"sec-fetch-user",
+		"dnt",
+		"sec-gpc",
+		"priority",
+		"pragma",
+		"cache-control",
+		"te",
+	)
 }

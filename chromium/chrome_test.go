@@ -56,6 +56,7 @@ type recordedRequest struct {
 	Headers []string
 	Block   string // raw HPACK
 	parent  uint32
+	stream  uint32
 }
 
 // platforms lists what the recording says on Linux and what replaces it elsewhere.
@@ -280,7 +281,12 @@ func describeHello(t *testing.T, raw string) map[string]string {
 			// The payload length is one of four random choices.
 			n := int(binary.BigEndian.Uint16(ext.data[6:]))
 			payload := binary.BigEndian.Uint16(ext.data[8+n:])
-			value = fmt.Sprintf("%x key:%d payload ok:%t", ext.data[:5], n, slices.Contains([]uint16{144, 176, 208, 240}, payload))
+			value = fmt.Sprintf("%x key:%d payload:%d", ext.data[:5], n, payload)
+			if slices.Contains([]uint16{144, 176, 208, 240}, payload) {
+				value = fmt.Sprintf("%x key:%d payload ok", ext.data[:5], n)
+			}
+		case ext.id == 41:
+			value = "pre-shared key"
 		}
 		out[key] = value
 	}
@@ -401,7 +407,7 @@ func (r *recorder) serve(conn net.Conn, config *tls.Config) {
 			}
 		case *http2.HeadersFrame:
 			request := recordedRequest{
-				Weight: frame.Priority.Weight, parent: frame.Priority.StreamDep,
+				Weight: frame.Priority.Weight, parent: frame.Priority.StreamDep, stream: frame.StreamID,
 				Block: hex.EncodeToString(frame.HeaderBlockFragment()),
 			}
 			fields, _ := decoder.DecodeFull(frame.HeaderBlockFragment())

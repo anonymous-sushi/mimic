@@ -77,7 +77,7 @@ explicitly, and the brand for Chromium.
   The initial 26.0 TLS snapshots differ by platform; later versions use the hybrid snapshot.
 
 Profiles supply User-Agent, Accept-Encoding and other header defaults, including
-Chromium client hints.
+Chromium client hints and Brave's `Sec-GPC`.
 For Chrome or Firefox on iOS, use Safari's wire profile and set the appropriate
 request headers.
 
@@ -106,8 +106,8 @@ transports when proxy isolation matters.
 
 ### Session resumption
 
-Chromium transports remember TLS sessions and resume them on later connections,
-as the browser does. A server can link resumed connections, so give each identity
+Chromium and Firefox transports remember TLS sessions and resume them on later connections,
+as the browsers do. A server can link resumed connections, so give each identity
 or proxy its own transport, or set your own `TLS.ClientSessionCache`.
 
 ### Encrypted Client Hello
@@ -134,6 +134,13 @@ an uncompressed response.
 
 `HTTP.DisableCompression`, `HEAD` and range requests skip automatic negotiation
 and decoding. Unknown encodings and partial-content responses pass through unchanged.
+
+### Header order
+
+Set the headers a page would set, including `Sec-Fetch-*` and `Priority`; the profile
+puts them where the browser does. Two things only the caller knows: Firefox sends
+script headers in the order the script set them (use `HeaderOrderKey` below), and over
+HTTP/1.1 browsers keep a script's capitalization (assign `req.Header["x-token"]` directly).
 
 ### Explicit header order
 

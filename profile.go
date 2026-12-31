@@ -57,6 +57,9 @@ type HTTP2Profile struct {
 	// Chromium reproduces Chromium's behavior after the preface: stream
 	// dependencies, flow-control pacing, PING use, HPACK indexing and DATA sizes.
 	Chromium bool
+	// Firefox reproduces Firefox's behavior after the preface: stream numbering,
+	// flow-control pacing, PING use, HPACK indexing, DATA sizes and the "te" header.
+	Firefox bool
 }
 
 // nativeConfig derives receive limits from the settings actually sent to peers.
@@ -133,4 +136,16 @@ func (p *HTTP2Profile) streamWindowIncrement() uint32 {
 		}
 	}
 	return uint32(p.StreamReceiveWindow) - initial
+}
+
+// dataSize is the browser's largest DATA payload, or zero for net/http's own.
+func (p *HTTP2Profile) dataSize() int {
+	switch {
+	case p.Chromium:
+		return 16375
+	case p.Firefox:
+		return 16000
+	}
+
+	return 0
 }

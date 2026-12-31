@@ -337,15 +337,15 @@ defaults:
 	if !tr.DisableKeepAlives && !r.Close && r.Header.Get("Connection") == "" {
 		r.Header.Set("Connection", "keep-alive")
 	}
-	if t.profile.HTTP2.Chromium && r.Body != nil && r.Body != http.NoBody {
-		r.Body = chunkedBody{r.Body}
+	if size := t.profile.HTTP2.dataSize(); size > 0 && r.Body != nil && r.Body != http.NoBody {
+		r.Body = chunkedBody{r.Body, size}
 		if getBody := r.GetBody; getBody != nil {
 			r.GetBody = func() (io.ReadCloser, error) {
 				body, err := getBody()
 				if err != nil {
 					return nil, err
 				}
-				return chunkedBody{body}, nil
+				return chunkedBody{body, size}, nil
 			}
 		}
 	}
@@ -390,6 +390,7 @@ func (t *transport) wire(c net.Conn, protocol string, encoderLimit int, peerSett
 		PeerSettings:          peerSettings,
 		PseudoHeaderOrder:     p.PseudoHeaderOrder,
 		Chromium:              p.Chromium,
+		Firefox:               p.Firefox,
 		Priority:              p.Priority,
 		PriorityWeight:        p.PriorityWeight,
 		HeaderOrder:           t.profile.orderedHeaders,
@@ -398,10 +399,13 @@ func (t *transport) wire(c net.Conn, protocol string, encoderLimit int, peerSett
 	})
 }
 
-// chunkedBody limits reads, which net/http turns into DATA frames, to Chromium's
+// chunkedBody limits reads, which net/http turns into DATA frames, to the browser's
 // largest frame payload.
-type chunkedBody struct{ io.ReadCloser }
+type chunkedBody struct {
+	io.ReadCloser
+	size int
+}
 
 func (b chunkedBody) Read(p []byte) (int, error) {
-	return b.ReadCloser.Read(p[:min(len(p), 16375)])
+	return b.ReadCloser.Read(p[:min(len(p), b.size)])
 }
