@@ -70,6 +70,10 @@ func (c *http2Conn) sendHeaders() error {
 				continue
 			}
 		}
+		if c.chromium != nil && field.Size() > c.tableSize && (i > 0 || !c.resized) {
+			c.writeOversized(field)
+			continue
+		}
 		// The encoder writes only to bytes.Buffer, whose Write cannot fail.
 		_ = c.encoder.WriteField(field)
 	}
@@ -132,4 +136,36 @@ func (c *http2Conn) sendHeaders() error {
 		return c.writeFrame(8, 0, c.headerStream, binary.BigEndian.AppendUint32(nil, c.config.StreamWindowIncrement))
 	}
 	return nil
+}
+
+// writeOversized encodes a field larger than the dynamic table. Chromium asks
+// the peer to index it all the same, which empties the table on both sides.
+// The caller holds tableMu.
+func (c *http2Conn) writeOversized(field hpack.HeaderField) {
+	start := c.encoded.Len()
+	_ = c.encoder.WriteField(field)
+	if c.encoded.Bytes()[start]&0xf0 != 0 {
+		return // in the static table, or never to be indexed
+	}
+	literal := slices.Clone(c.encoded.Bytes()[start:])
+	c.encoded.Truncate(start)
+	// The rest are literals without indexing: a name index in four bits.
+	index, n := uint64(literal[0]&15), 1
+	if index == 15 {
+		more, size := binary.Uvarint(literal[1:])
+		index, n = index+more, 1+size
+	}
+	c.encoded.Write(appendInteger(c.encoded.AvailableBuffer(), 0x40, 6, index))
+	c.encoded.Write(literal[n:])
+
+	c.encoder = hpack.NewEncoder(&c.encoded)
+	c.encoder.SetMaxDynamicTableSizeLimit(uint32(c.config.EncoderLimit))
+	if c.tableSize != 4096 {
+		// The peer knows the size already: discard the announcement, which
+		// comes with the next field, here one that is never indexed.
+		start = c.encoded.Len()
+		c.encoder.SetMaxDynamicTableSize(c.tableSize)
+		_ = c.encoder.WriteField(hpack.HeaderField{Name: "x", Sensitive: true})
+		c.encoded.Truncate(start)
+	}
 }

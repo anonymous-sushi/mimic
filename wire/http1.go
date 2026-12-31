@@ -13,6 +13,10 @@ import (
 // is called by the native GotConn trace before request serialization.
 type HTTP1Conn struct {
 	net.Conn
+	// Chromium omits the Priority header, which Chromium sends only over HTTP/2,
+	// and addresses the connection header of a proxied request to the proxy.
+	Chromium bool
+
 	mu      sync.Mutex
 	headers bool
 	pending []byte
@@ -67,6 +71,8 @@ func (c *HTTP1Conn) Write(p []byte) (int, error) {
 		}
 	}()
 	first, rest, _ := strings.Cut(string(c.pending[:end]), "\r\n")
+	_, target, _ := strings.Cut(first, " ")
+	proxied := c.Chromium && strings.HasPrefix(target, "http://")
 	var explicit []string
 	for rest != "" {
 		line, tail, _ := strings.Cut(rest, "\r\n")
@@ -76,6 +82,12 @@ func (c *HTTP1Conn) Write(p []byte) (int, error) {
 		if ok && strings.EqualFold(name, headerOrderKey) {
 			explicit = append(explicit, headerOrder(value)...)
 			continue
+		}
+		if c.Chromium && name == "priority" {
+			continue
+		}
+		if proxied && name == "connection" {
+			line = "Proxy-Connection:" + value
 		}
 		if ok && strings.HasPrefix(name, "sec-ch-") {
 			line = name + ":" + value

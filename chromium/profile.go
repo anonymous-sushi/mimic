@@ -153,6 +153,8 @@ func New(config Config) (*mimic.Profile, error) {
 	if brand != Chrome && brand != Brave && brand != Edge {
 		return nil, fmt.Errorf("chromium: unsupported brand: %s", brand)
 	}
+	// The User-Agent has carried only the major version since Chromium 101.
+	version = majorVersion + ".0.0.0"
 	userAgent := fmt.Sprintf(
 		"Mozilla/5.0 (%s) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/%s%s Safari/537.36",
 		agent, version, suffix,

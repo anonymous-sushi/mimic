@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"golang.org/x/net/proxy"
+
+	"github.com/saucesteals/mimic/v2/wire"
 )
 
 type dialer func(context.Context, string, string) (net.Conn, error)
@@ -45,7 +47,7 @@ type bufferedConn struct {
 
 func (c *bufferedConn) Read(p []byte) (int, error) { return c.r.Read(p) }
 
-func dialTunnel(ctx context.Context, dial dialer, config *http.Transport, p *url.URL, addr string) (_ net.Conn, err error) {
+func dialTunnel(ctx context.Context, dial dialer, config *http.Transport, profile *Profile, p *url.URL, addr string) (_ net.Conn, err error) {
 	if p == nil {
 		return dial(ctx, "tcp", addr)
 	}
@@ -131,13 +133,35 @@ func dialTunnel(ctx context.Context, dial dialer, config *http.Transport, p *url
 			"Basic "+base64.StdEncoding.EncodeToString([]byte(p.User.Username()+":"+password)),
 		)
 	}
+	// Without a value, net/http would name itself to the proxy.
+	if _, ok := headers["User-Agent"]; !ok {
+		if agent := profile.Headers.Get("User-Agent"); agent != "" {
+			headers.Set("User-Agent", agent)
+		}
+	}
+	var out io.Writer = c
+	if h2 := profile.HTTP2; h2.Chromium || h2.Firefox {
+		order := []string{"host", "proxy-connection", "user-agent", "proxy-authorization"}
+		if h2.Firefox {
+			order = []string{"user-agent", "proxy-connection", "connection", "host", "proxy-authorization"}
+			if headers.Get("Connection") == "" {
+				headers.Set("Connection", "keep-alive")
+			}
+		}
+		if headers.Get("Proxy-Connection") == "" {
+			headers.Set("Proxy-Connection", "keep-alive")
+		}
+		ordered := &wire.HTTP1Conn{Conn: c}
+		ordered.Begin(order)
+		out = ordered
+	}
 	req := &http.Request{
 		Method: "CONNECT",
 		URL:    &url.URL{Opaque: addr},
 		Host:   addr,
 		Header: headers,
 	}
-	if err = req.Write(c); err != nil {
+	if err = req.Write(out); err != nil {
 		return nil, err
 	}
 	limit := config.MaxResponseHeaderBytes

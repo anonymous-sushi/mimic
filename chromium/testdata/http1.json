@@ -1,0 +1,727 @@
+{
+ "browser": "Google Chrome 158.0.8127.88 and Firefox 162.0.2 on Linux",
+ "Chrome": [
+  {
+   "Via": "proxy",
+   "Lines": [
+    "CONNECT site.example:443 HTTP/1.1",
+    "Host: site.example:443",
+    "Proxy-Connection: keep-alive",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+   ]
+  },
+  {
+   "Via": "proxy",
+   "Lines": [
+    "GET http://site.example/ HTTP/1.1",
+    "Host: site.example",
+    "Proxy-Connection: keep-alive",
+    "Upgrade-Insecure-Requests: 1",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+    "Accept-Encoding: gzip, deflate",
+    "Accept-Language: en-US,en;q=0.9"
+   ]
+  },
+  {
+   "Via": "proxy",
+   "Lines": [
+    "GET http://site.example/api1 HTTP/1.1",
+    "Host: site.example",
+    "Proxy-Connection: keep-alive",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "x-a: 1",
+    "Accept: */*",
+    "Referer: http://site.example/",
+    "Accept-Encoding: gzip, deflate",
+    "Accept-Language: en-US,en;q=0.9"
+   ]
+  },
+  {
+   "Via": "",
+   "Lines": [
+    "GET / HTTP/1.1",
+    "Host: site.example:18080",
+    "Connection: keep-alive",
+    "Upgrade-Insecure-Requests: 1",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+    "Accept-Encoding: gzip, deflate",
+    "Accept-Language: en-US,en;q=0.9"
+   ]
+  },
+  {
+   "Via": "proxy",
+   "Lines": [
+    "GET http://site.example/api2 HTTP/1.1",
+    "Host: site.example",
+    "Proxy-Connection: keep-alive",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "Accept: */*",
+    "Referer: http://site.example/",
+    "Accept-Encoding: gzip, deflate",
+    "Accept-Language: en-US,en;q=0.9"
+   ]
+  },
+  {
+   "Via": "proxy",
+   "Lines": [
+    "GET http://site.example/big HTTP/1.1",
+    "Host: site.example",
+    "Proxy-Connection: keep-alive",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "x-big: qqqqqqqqqqqqqqqqqqqq",
+    "Accept: */*",
+    "Referer: http://site.example/",
+    "Accept-Encoding: gzip, deflate",
+    "Accept-Language: en-US,en;q=0.9"
+   ]
+  },
+  {
+   "Via": "proxy",
+   "Lines": [
+    "GET http://site.example/after HTTP/1.1",
+    "Host: site.example",
+    "Proxy-Connection: keep-alive",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "x-a: 1",
+    "Accept: */*",
+    "Referer: http://site.example/",
+    "Accept-Encoding: gzip, deflate",
+    "Accept-Language: en-US,en;q=0.9"
+   ]
+  },
+  {
+   "Via": "proxy",
+   "Lines": [
+    "POST http://site.example/post HTTP/1.1",
+    "Host: site.example",
+    "Proxy-Connection: keep-alive",
+    "Content-Length: 3",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "Content-Type: text/plain;charset=UTF-8",
+    "Accept: */*",
+    "Origin: http://site.example",
+    "Referer: http://site.example/",
+    "Accept-Encoding: gzip, deflate",
+    "Accept-Language: en-US,en;q=0.9"
+   ]
+  },
+  {
+   "Via": "",
+   "Lines": [
+    "GET /api1 HTTP/1.1",
+    "Host: site.example:18080",
+    "Connection: keep-alive",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "x-a: 1",
+    "Accept: */*",
+    "Referer: http://site.example:18080/",
+    "Accept-Encoding: gzip, deflate",
+    "Accept-Language: en-US,en;q=0.9"
+   ]
+  },
+  {
+   "Via": "",
+   "Lines": [
+    "GET /api2 HTTP/1.1",
+    "Host: site.example:18080",
+    "Connection: keep-alive",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "Accept: */*",
+    "Referer: http://site.example:18080/",
+    "Accept-Encoding: gzip, deflate",
+    "Accept-Language: en-US,en;q=0.9"
+   ]
+  },
+  {
+   "Via": "",
+   "Lines": [
+    "GET /big HTTP/1.1",
+    "Host: site.example:18080",
+    "Connection: keep-alive",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "x-big: qqqqqqqqqqqqqqqqqqqq",
+    "Accept: */*",
+    "Referer: http://site.example:18080/",
+    "Accept-Encoding: gzip, deflate",
+    "Accept-Language: en-US,en;q=0.9"
+   ]
+  },
+  {
+   "Via": "",
+   "Lines": [
+    "GET /after HTTP/1.1",
+    "Host: site.example:18080",
+    "Connection: keep-alive",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "x-a: 1",
+    "Accept: */*",
+    "Referer: http://site.example:18080/",
+    "Accept-Encoding: gzip, deflate",
+    "Accept-Language: en-US,en;q=0.9"
+   ]
+  },
+  {
+   "Via": "",
+   "Lines": [
+    "POST /post HTTP/1.1",
+    "Host: site.example:18080",
+    "Connection: keep-alive",
+    "Content-Length: 3",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "Content-Type: text/plain;charset=UTF-8",
+    "Accept: */*",
+    "Origin: http://site.example:18080",
+    "Referer: http://site.example:18080/",
+    "Accept-Encoding: gzip, deflate",
+    "Accept-Language: en-US,en;q=0.9"
+   ]
+  },
+  {
+   "Via": "tunnel",
+   "Lines": [
+    "GET / HTTP/1.1",
+    "Host: site.example",
+    "Connection: keep-alive",
+    "sec-ch-ua: \"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+    "sec-ch-ua-mobile: ?0",
+    "sec-ch-ua-platform: \"Linux\"",
+    "Upgrade-Insecure-Requests: 1",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+    "Sec-Fetch-Site: none",
+    "Sec-Fetch-Mode: navigate",
+    "Sec-Fetch-User: ?1",
+    "Sec-Fetch-Dest: document",
+    "Accept-Encoding: gzip, deflate, br, zstd",
+    "Accept-Language: en-US,en;q=0.9"
+   ]
+  },
+  {
+   "Via": "tunnel",
+   "Lines": [
+    "GET /api1 HTTP/1.1",
+    "Host: site.example",
+    "Connection: keep-alive",
+    "sec-ch-ua-platform: \"Linux\"",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "sec-ch-ua: \"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+    "x-a: 1",
+    "sec-ch-ua-mobile: ?0",
+    "Accept: */*",
+    "Sec-Fetch-Site: same-origin",
+    "Sec-Fetch-Mode: cors",
+    "Sec-Fetch-Dest: empty",
+    "Referer: https://site.example/",
+    "Accept-Encoding: gzip, deflate, br, zstd",
+    "Accept-Language: en-US,en;q=0.9"
+   ]
+  },
+  {
+   "Via": "tunnel",
+   "Lines": [
+    "GET /api2 HTTP/1.1",
+    "Host: site.example",
+    "Connection: keep-alive",
+    "sec-ch-ua-platform: \"Linux\"",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "sec-ch-ua: \"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+    "sec-ch-ua-mobile: ?0",
+    "Accept: */*",
+    "Sec-Fetch-Site: same-origin",
+    "Sec-Fetch-Mode: cors",
+    "Sec-Fetch-Dest: empty",
+    "Referer: https://site.example/",
+    "Accept-Encoding: gzip, deflate, br, zstd",
+    "Accept-Language: en-US,en;q=0.9"
+   ]
+  },
+  {
+   "Via": "tunnel",
+   "Lines": [
+    "GET /big HTTP/1.1",
+    "Host: site.example",
+    "Connection: keep-alive",
+    "sec-ch-ua-platform: \"Linux\"",
+    "x-big: qqqqqqqqqqqqqqqqqqqq",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "sec-ch-ua: \"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+    "sec-ch-ua-mobile: ?0",
+    "Accept: */*",
+    "Sec-Fetch-Site: same-origin",
+    "Sec-Fetch-Mode: cors",
+    "Sec-Fetch-Dest: empty",
+    "Referer: https://site.example/",
+    "Accept-Encoding: gzip, deflate, br, zstd",
+    "Accept-Language: en-US,en;q=0.9"
+   ]
+  },
+  {
+   "Via": "tunnel",
+   "Lines": [
+    "GET /after HTTP/1.1",
+    "Host: site.example",
+    "Connection: keep-alive",
+    "sec-ch-ua-platform: \"Linux\"",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "sec-ch-ua: \"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+    "x-a: 1",
+    "sec-ch-ua-mobile: ?0",
+    "Accept: */*",
+    "Sec-Fetch-Site: same-origin",
+    "Sec-Fetch-Mode: cors",
+    "Sec-Fetch-Dest: empty",
+    "Referer: https://site.example/",
+    "Accept-Encoding: gzip, deflate, br, zstd",
+    "Accept-Language: en-US,en;q=0.9"
+   ]
+  },
+  {
+   "Via": "tunnel",
+   "Lines": [
+    "POST /post HTTP/1.1",
+    "Host: site.example",
+    "Connection: keep-alive",
+    "Content-Length: 3",
+    "sec-ch-ua-platform: \"Linux\"",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "sec-ch-ua: \"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+    "Content-Type: text/plain;charset=UTF-8",
+    "sec-ch-ua-mobile: ?0",
+    "Accept: */*",
+    "Origin: https://site.example",
+    "Sec-Fetch-Site: same-origin",
+    "Sec-Fetch-Mode: cors",
+    "Sec-Fetch-Dest: empty",
+    "Referer: https://site.example/",
+    "Accept-Encoding: gzip, deflate, br, zstd",
+    "Accept-Language: en-US,en;q=0.9"
+   ]
+  }
+ ],
+ "Firefox": [
+  {
+   "Via": "",
+   "Lines": [
+    "GET / HTTP/1.1",
+    "Host: site.example:18080",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0",
+    "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language: en-US,en;q=0.9",
+    "Accept-Encoding: gzip, deflate",
+    "Connection: keep-alive",
+    "Upgrade-Insecure-Requests: 1",
+    "Priority: u=0, i"
+   ]
+  },
+  {
+   "Via": "",
+   "Lines": [
+    "GET /api1 HTTP/1.1",
+    "Host: site.example:18080",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0",
+    "Accept: */*",
+    "Accept-Language: en-US,en;q=0.9",
+    "Accept-Encoding: gzip, deflate",
+    "Referer: http://site.example:18080/",
+    "x-a: 1",
+    "Connection: keep-alive"
+   ]
+  },
+  {
+   "Via": "",
+   "Lines": [
+    "GET /api2 HTTP/1.1",
+    "Host: site.example:18080",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0",
+    "Accept: */*",
+    "Accept-Language: en-US,en;q=0.9",
+    "Accept-Encoding: gzip, deflate",
+    "Referer: http://site.example:18080/",
+    "Connection: keep-alive",
+    "Priority: u=2"
+   ]
+  },
+  {
+   "Via": "",
+   "Lines": [
+    "GET /big HTTP/1.1",
+    "Host: site.example:18080",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0",
+    "Accept: */*",
+    "Accept-Language: en-US,en;q=0.9",
+    "Accept-Encoding: gzip, deflate",
+    "Referer: http://site.example:18080/",
+    "x-big: qqqqqqqqqqqqqqqqqqqq",
+    "Connection: keep-alive"
+   ]
+  },
+  {
+   "Via": "",
+   "Lines": [
+    "GET /after HTTP/1.1",
+    "Host: site.example:18080",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0",
+    "Accept: */*",
+    "Accept-Language: en-US,en;q=0.9",
+    "Accept-Encoding: gzip, deflate",
+    "Referer: http://site.example:18080/",
+    "x-a: 1",
+    "Connection: keep-alive"
+   ]
+  },
+  {
+   "Via": "",
+   "Lines": [
+    "POST /post HTTP/1.1",
+    "Host: site.example:18080",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0",
+    "Accept: */*",
+    "Accept-Language: en-US,en;q=0.9",
+    "Accept-Encoding: gzip, deflate",
+    "Referer: http://site.example:18080/",
+    "Content-Type: text/plain;charset=UTF-8",
+    "Content-Length: 3",
+    "Origin: http://site.example:18080",
+    "Connection: keep-alive"
+   ]
+  },
+  {
+   "Via": "proxy",
+   "Lines": [
+    "CONNECT site.example:443 HTTP/1.1",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0",
+    "Proxy-Connection: keep-alive",
+    "Connection: keep-alive",
+    "Host: site.example:443"
+   ]
+  },
+  {
+   "Via": "tunnel",
+   "Lines": [
+    "GET / HTTP/1.1",
+    "Host: site.example",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0",
+    "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language: en-US,en;q=0.9",
+    "Accept-Encoding: gzip, deflate, br, zstd",
+    "Connection: keep-alive",
+    "Upgrade-Insecure-Requests: 1",
+    "Sec-Fetch-Dest: document",
+    "Sec-Fetch-Mode: navigate",
+    "Sec-Fetch-Site: none",
+    "Sec-Fetch-User: ?1",
+    "Priority: u=0, i"
+   ]
+  },
+  {
+   "Via": "proxy",
+   "Lines": [
+    "GET http://site.example/ HTTP/1.1",
+    "Host: site.example",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0",
+    "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language: en-US,en;q=0.9",
+    "Accept-Encoding: gzip, deflate",
+    "Connection: keep-alive",
+    "Upgrade-Insecure-Requests: 1",
+    "Priority: u=0, i"
+   ]
+  },
+  {
+   "Via": "tunnel",
+   "Lines": [
+    "GET /api1 HTTP/1.1",
+    "Host: site.example",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0",
+    "Accept: */*",
+    "Accept-Language: en-US,en;q=0.9",
+    "Accept-Encoding: gzip, deflate, br, zstd",
+    "Referer: https://site.example/",
+    "x-a: 1",
+    "Connection: keep-alive",
+    "Sec-Fetch-Dest: empty",
+    "Sec-Fetch-Mode: cors",
+    "Sec-Fetch-Site: same-origin"
+   ]
+  },
+  {
+   "Via": "proxy",
+   "Lines": [
+    "GET http://site.example/api1 HTTP/1.1",
+    "Host: site.example",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0",
+    "Accept: */*",
+    "Accept-Language: en-US,en;q=0.9",
+    "Accept-Encoding: gzip, deflate",
+    "Referer: http://site.example/",
+    "x-a: 1",
+    "Connection: keep-alive"
+   ]
+  },
+  {
+   "Via": "tunnel",
+   "Lines": [
+    "GET /api2 HTTP/1.1",
+    "Host: site.example",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0",
+    "Accept: */*",
+    "Accept-Language: en-US,en;q=0.9",
+    "Accept-Encoding: gzip, deflate, br, zstd",
+    "Referer: https://site.example/",
+    "Connection: keep-alive",
+    "Sec-Fetch-Dest: empty",
+    "Sec-Fetch-Mode: cors",
+    "Sec-Fetch-Site: same-origin",
+    "Priority: u=2"
+   ]
+  },
+  {
+   "Via": "proxy",
+   "Lines": [
+    "GET http://site.example/api2 HTTP/1.1",
+    "Host: site.example",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0",
+    "Accept: */*",
+    "Accept-Language: en-US,en;q=0.9",
+    "Accept-Encoding: gzip, deflate",
+    "Referer: http://site.example/",
+    "Connection: keep-alive",
+    "Priority: u=2"
+   ]
+  },
+  {
+   "Via": "tunnel",
+   "Lines": [
+    "GET /big HTTP/1.1",
+    "Host: site.example",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0",
+    "Accept: */*",
+    "Accept-Language: en-US,en;q=0.9",
+    "Accept-Encoding: gzip, deflate, br, zstd",
+    "Referer: https://site.example/",
+    "x-big: qqqqqqqqqqqqqqqqqqqq",
+    "Connection: keep-alive",
+    "Sec-Fetch-Dest: empty",
+    "Sec-Fetch-Mode: cors",
+    "Sec-Fetch-Site: same-origin"
+   ]
+  },
+  {
+   "Via": "proxy",
+   "Lines": [
+    "GET http://site.example/big HTTP/1.1",
+    "Host: site.example",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0",
+    "Accept: */*",
+    "Accept-Language: en-US,en;q=0.9",
+    "Accept-Encoding: gzip, deflate",
+    "Referer: http://site.example/",
+    "x-big: qqqqqqqqqqqqqqqqqqqq",
+    "Connection: keep-alive"
+   ]
+  },
+  {
+   "Via": "tunnel",
+   "Lines": [
+    "GET /after HTTP/1.1",
+    "Host: site.example",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0",
+    "Accept: */*",
+    "Accept-Language: en-US,en;q=0.9",
+    "Accept-Encoding: gzip, deflate, br, zstd",
+    "Referer: https://site.example/",
+    "x-a: 1",
+    "Connection: keep-alive",
+    "Sec-Fetch-Dest: empty",
+    "Sec-Fetch-Mode: cors",
+    "Sec-Fetch-Site: same-origin"
+   ]
+  },
+  {
+   "Via": "proxy",
+   "Lines": [
+    "GET http://site.example/after HTTP/1.1",
+    "Host: site.example",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0",
+    "Accept: */*",
+    "Accept-Language: en-US,en;q=0.9",
+    "Accept-Encoding: gzip, deflate",
+    "Referer: http://site.example/",
+    "x-a: 1",
+    "Connection: keep-alive"
+   ]
+  },
+  {
+   "Via": "tunnel",
+   "Lines": [
+    "POST /post HTTP/1.1",
+    "Host: site.example",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0",
+    "Accept: */*",
+    "Accept-Language: en-US,en;q=0.9",
+    "Accept-Encoding: gzip, deflate, br, zstd",
+    "Referer: https://site.example/",
+    "Content-Type: text/plain;charset=UTF-8",
+    "Content-Length: 3",
+    "Origin: https://site.example",
+    "Connection: keep-alive",
+    "Sec-Fetch-Dest: empty",
+    "Sec-Fetch-Mode: cors",
+    "Sec-Fetch-Site: same-origin"
+   ]
+  },
+  {
+   "Via": "proxy",
+   "Lines": [
+    "POST http://site.example/post HTTP/1.1",
+    "Host: site.example",
+    "User-Agent: Mozilla/5.0 (X11; Linux x86_64; rv:162.0) Gecko/20100101 Firefox/162.0",
+    "Accept: */*",
+    "Accept-Language: en-US,en;q=0.9",
+    "Accept-Encoding: gzip, deflate",
+    "Referer: http://site.example/",
+    "Content-Type: text/plain;charset=UTF-8",
+    "Content-Length: 3",
+    "Origin: http://site.example",
+    "Connection: keep-alive"
+   ]
+  }
+ ],
+ "Oversized": [
+  {
+   "Headers": [
+    ":method: GET",
+    ":authority: site.example:18444",
+    ":scheme: https",
+    ":path: /",
+    "sec-ch-ua: \"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+    "sec-ch-ua-mobile: ?0",
+    "sec-ch-ua-platform: \"Linux\"",
+    "upgrade-insecure-requests: 1",
+    "user-agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/jxl,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
+    "sec-fetch-site: none",
+    "sec-fetch-mode: navigate",
+    "sec-fetch-user: ?1",
+    "sec-fetch-dest: document",
+    "accept-encoding: gzip, deflate, br, zstd",
+    "accept-language: en-US,en;q=0.9",
+    "priority: u=0, i"
+   ],
+   "Block": "82418d419255cbe474d7416e05e69a6b878440874148b1275ad1ffb8fe6f4f61e935b4ff3f7de0fe42dbdfcfd29fce93a578"
+  },
+  {
+   "Headers": [
+    ":method: GET",
+    ":authority: site.example:18444",
+    ":scheme: https",
+    ":path: /api1",
+    "sec-ch-ua-platform: \"Linux\"",
+    "user-agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "sec-ch-ua: \"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+    "x-a: 1",
+    "sec-ch-ua-mobile: ?0",
+    "accept: */*",
+    "sec-fetch-site: same-origin",
+    "sec-fetch-mode: cors",
+    "sec-fetch-dest: empty",
+    "referer: https://site.example:18444/",
+    "accept-encoding: gzip, deflate, br, zstd",
+    "accept-language: en-US,en;q=0.9",
+    "priority: u=1, i"
+   ],
+   "Block": "82cb8704846075983fc8c6ca4003782d610131ca53032a2f2a7f078840e92ac7b0d31aaf7f078321ec477f06842d35a7d773949d29ad1718610649572f91d35d05b8179a69a63fc6c57f0585b600fd286f"
+  },
+  {
+   "Headers": [
+    ":method: GET",
+    ":authority: site.example:18444",
+    ":scheme: https",
+    ":path: /api2",
+    "sec-ch-ua-platform: \"Linux\"",
+    "user-agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "sec-ch-ua: \"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+    "sec-ch-ua-mobile: ?0",
+    "accept: */*",
+    "sec-fetch-site: same-origin",
+    "sec-fetch-mode: cors",
+    "sec-fetch-dest: empty",
+    "referer: https://site.example:18444/",
+    "accept-encoding: gzip, deflate, br, zstd",
+    "accept-language: en-US,en;q=0.9",
+    "priority: u=1, i"
+   ],
+   "Block": "82d28704846075985fcfcdd1d0c3c2c1c0bfc7c6be"
+  },
+  {
+   "Headers": [
+    ":method: GET",
+    ":authority: site.example:18444",
+    ":scheme: https",
+    ":path: /big",
+    "sec-ch-ua-platform: \"Linux\"",
+    "x-big: qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq",
+    "user-agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "sec-ch-ua: \"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+    "sec-ch-ua-mobile: ?0",
+    "accept: */*",
+    "sec-fetch-site: same-origin",
+    "sec-fetch-mode: cors",
+    "sec-fetch-dest: empty",
+    "referer: https://site.example:18444/",
+    "accept-encoding: gzip, deflate, br, zstd",
+    "accept-language: en-US,en;q=0.9",
+    "priority: u=1, i"
+   ],
+   "Block": "82d287048362334dcf4084f2b4669bff9821eddbb76eddbb76eddbb76eddbb76eddbb76eddbb76eddbb76eddbb76eddbb76e"
+  },
+  {
+   "Headers": [
+    ":method: GET",
+    ":authority: site.example:18444",
+    ":scheme: https",
+    ":path: /after",
+    "sec-ch-ua-platform: \"Linux\"",
+    "user-agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "sec-ch-ua: \"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+    "x-a: 1",
+    "sec-ch-ua-mobile: ?0",
+    "accept: */*",
+    "sec-fetch-site: same-origin",
+    "sec-fetch-mode: cors",
+    "sec-fetch-dest: empty",
+    "referer: https://site.example:18444/",
+    "accept-encoding: gzip, deflate, br, zstd",
+    "accept-language: en-US,en;q=0.9",
+    "priority: u=1, i"
+   ],
+   "Block": "82418d419255cbe474d7416e05e69a6b8704856072a4b67f408d4148b1275ad1ad5d034ca7b29f07224c696e757822cac94003782d610131c9c8c7c6c5c4c3c2c1"
+  },
+  {
+   "Headers": [
+    ":method: POST",
+    ":authority: site.example:18444",
+    ":scheme: https",
+    ":path: /post",
+    "content-length: 3",
+    "sec-ch-ua-platform: \"Linux\"",
+    "user-agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "sec-ch-ua: \"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"",
+    "content-type: text/plain;charset=UTF-8",
+    "sec-ch-ua-mobile: ?0",
+    "accept: */*",
+    "origin: https://site.example:18444",
+    "sec-fetch-site: same-origin",
+    "sec-fetch-mode: cors",
+    "sec-fetch-dest: empty",
+    "referer: https://site.example:18444/",
+    "accept-encoding: gzip, deflate, br, zstd",
+    "accept-language: en-US,en;q=0.9",
+    "priority: u=1, i"
+   ],
+   "Block": "83c087048462b3a13f5c0133c0cccb5f92497ca58ae819aafb24e3b1054c1c37e159efcbca40853d8698d57f939d29ad1718610649572f91d35d05b8179a69afcac9c8c7c6c5c4"
+  }
+ ]
+}

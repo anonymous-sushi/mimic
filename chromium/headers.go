@@ -8,7 +8,7 @@ import (
 )
 
 // scriptHeaders are the fields Blink itself adds to a page's request, in the
-// order it adds them, after any the script set.
+// order it adds them, after any the script set. An insecure page has no hints.
 var scriptHeaders = []string{"sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform", "user-agent"}
 
 // requestHeaderOrder returns the order of a subresource request's headers.
@@ -58,7 +58,12 @@ func requestHeaderOrder(header http.Header, major int) []string {
 	if major < 124 {
 		hash, copies = oldNameHash, 1
 	}
-	table := tableOrder(append(script, scriptHeaders...), hash, copies)
+	for _, name := range scriptHeaders {
+		if name == "user-agent" || header.Get("Sec-Ch-Ua") != "" {
+			script = append(script, name)
+		}
+	}
+	table := tableOrder(script, hash, copies)
 	table = slices.DeleteFunc(table, func(name string) bool { return slices.Contains(network, name) })
 	known := func(name string) bool { return slices.Contains(table, name) }
 	before = slices.DeleteFunc(slices.Clone(before), known)

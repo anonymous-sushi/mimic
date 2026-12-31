@@ -82,7 +82,7 @@ For Chrome or Firefox on iOS, use Safari's wire profile and set the appropriate
 request headers.
 
 Newer versions reuse the latest implemented wire behavior with the requested
-version in headers (major-only for Firefox). This does not guarantee an exact
+major version in headers, as browsers do. This does not guarantee an exact
 fingerprint for unmodeled releases. Request semantics remain the caller's responsibility.
 
 ## Configuration
@@ -103,6 +103,10 @@ ALPN and TLS compatibility; custom TLS dialers are not supported.
 `HTTP.TLSClientConfig` configures HTTPS proxies, not origin TLS. Proxies are chosen
 at dial time, and pooled tunnels keep their original proxy. Use separate
 transports when proxy isolation matters.
+
+Chromium and Firefox introduce themselves to the proxy as the browser would,
+unless `ProxyConnectHeader` says otherwise. Over plain `http://`, requests carry
+no client hints or fetch metadata, except to this machine: browsers omit them too.
 
 ### Session resumption
 

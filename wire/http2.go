@@ -35,6 +35,7 @@ type http2Conn struct {
 	chromium              *chromiumSession
 	firefox               *firefoxSession
 	firefoxEncoder        firefoxEncoder // guarded by tableMu
+	tableSize             uint32         // of the encoder; guarded by tableMu
 	resized               bool           // the encoder owes a table size update; guarded by tableMu
 	lastKind              byte           // previous frame in the current write by net/http
 	ready                 chan struct{}
@@ -95,6 +96,7 @@ func NewHTTP2(conn net.Conn, config HTTP2Config) net.Conn {
 	c.decoder.SetAllowedMaxDynamicTableSize(uint32(config.EncoderLimit))
 	c.encoder = hpack.NewEncoder(&c.encoded)
 	c.encoder.SetMaxDynamicTableSizeLimit(uint32(config.EncoderLimit))
+	c.tableSize = min(uint32(config.EncoderLimit), 4096)
 
 	if config.Chromium {
 		c.chromium = newChromiumSession(config.Settings)
@@ -193,7 +195,12 @@ func (c *http2Conn) Read(p []byte) (int, error) {
 			c.tableMu.Lock()
 			for data := c.incoming[9:]; len(data) >= 6; data = data[6:] {
 				if binary.BigEndian.Uint16(data) == 1 {
+					// Chromium announces only an actual change of size.
+					if c.chromium != nil && min(binary.BigEndian.Uint32(data[2:]), uint32(c.config.EncoderLimit)) == c.tableSize {
+						continue
+					}
 					c.encoder.SetMaxDynamicTableSize(binary.BigEndian.Uint32(data[2:]))
+					c.tableSize = min(binary.BigEndian.Uint32(data[2:]), uint32(c.config.EncoderLimit))
 					c.resized = true
 					c.firefoxEncoder.setMax(binary.BigEndian.Uint32(data[2:]))
 				}

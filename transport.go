@@ -227,7 +227,7 @@ func NewTransport(options Config) (Transport, error) {
 		if eligible && options.ECH == nil && defaultDialer && proxyURL == nil {
 			pending = t.ech.lookup(host)
 		}
-		raw, err := dialTunnel(ctx, dial, tr, proxyURL, addr)
+		raw, err := dialTunnel(ctx, dial, tr, t.profile, proxyURL, addr)
 		if err != nil {
 			return nil, err
 		}
@@ -261,7 +261,7 @@ func NewTransport(options Config) (Transport, error) {
 		if !errors.As(err, &rejected) {
 			return nil, err
 		}
-		if raw, err = dialTunnel(ctx, dial, tr, proxyURL, addr); err != nil {
+		if raw, err = dialTunnel(ctx, dial, tr, t.profile, proxyURL, addr); err != nil {
 			return nil, err
 		}
 		if echList = rejected.RetryConfigList; !usableECH(echList) {
@@ -293,6 +293,7 @@ func (t *transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if r.Header == nil {
 		r.Header = make(http.Header)
 	}
+	secure := trustworthy(req.URL)
 	profileEncoding := false
 defaults:
 	for k, v := range t.profile.Headers {
@@ -306,6 +307,12 @@ defaults:
 			profileEncoding = true
 		}
 		r.Header[k] = append([]string(nil), v...)
+	}
+	if !secure {
+		if profileEncoding {
+			r.Header.Set("Accept-Encoding", "gzip, deflate")
+		}
+		deleteHeaders(r.Header, "sec-ch-")
 	}
 	// Resolve all defaults before negotiating compression. net/http uses the
 	// canonical keys for these fields; caller headers still win case-insensitively.
@@ -356,6 +363,10 @@ defaults:
 	}
 	wire.PrepareHeaderOrder(r.Header)
 	order := t.profile.orderedHeaders(r.Header.Get("Sec-Fetch-Mode"))
+	if !secure {
+		// The mode above still tells what kind of request this is.
+		deleteHeaders(r.Header, "sec-fetch-")
+	}
 	r = r.WithContext(httptrace.WithClientTrace(r.Context(), &httptrace.ClientTrace{
 		GotConn: func(info httptrace.GotConnInfo) {
 			if c, ok := info.Conn.(interface{ Begin([]string) }); ok {
@@ -374,6 +385,30 @@ defaults:
 	return resp, err
 }
 
+// trustworthy reports whether browsers treat an origin as secure. To any other
+// they send neither client hints nor fetch metadata, and offer only the
+// compressions that old intermediaries understand.
+func trustworthy(u *url.URL) bool {
+	if u.Scheme != "http" {
+		return true
+	}
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+
+	return ip != nil && ip.IsLoopback()
+}
+
+func deleteHeaders(headers http.Header, prefix string) {
+	for name := range headers {
+		if len(name) >= len(prefix) && strings.EqualFold(name[:len(prefix)], prefix) {
+			delete(headers, name)
+		}
+	}
+}
+
 // CloseIdleConnections closes idle connections in the stock transport.
 func (t *transport) CloseIdleConnections() {
 	t.http.CloseIdleConnections()
@@ -381,7 +416,7 @@ func (t *transport) CloseIdleConnections() {
 
 func (t *transport) wire(c net.Conn, protocol string, encoderLimit int, peerSettings []wire.Setting) net.Conn {
 	if protocol != "h2" {
-		return &wire.HTTP1Conn{Conn: c}
+		return &wire.HTTP1Conn{Conn: c, Chromium: t.profile.HTTP2.Chromium}
 	}
 	p := t.profile.HTTP2
 

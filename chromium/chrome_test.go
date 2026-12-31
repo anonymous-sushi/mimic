@@ -302,6 +302,7 @@ type recorder struct {
 	frames   []string // PING, RST_STREAM and DATA
 	hellos   []string // every ClientHello, including those of failed handshakes
 	config   *tls.Config
+	settings []http2.Setting // what the server announces; guarded by mu
 }
 
 type teeConn struct {
@@ -380,7 +381,15 @@ func (r *recorder) serve(conn net.Conn, config *tls.Config) {
 		hpack.NewEncoder(&block).WriteField(hpack.HeaderField{Name: ":status", Value: "200"})
 		framer.WriteHeaders(http2.HeadersFrameParam{StreamID: stream, BlockFragment: block.Bytes(), EndHeaders: true, EndStream: end})
 	}
-	framer.WriteSettings()
+	r.mu.Lock()
+	settings := r.settings
+	r.mu.Unlock()
+	framer.WriteSettings(settings...)
+	for _, setting := range settings {
+		if setting.ID == http2.SettingHeaderTableSize {
+			decoder.SetAllowedMaxDynamicTableSize(max(setting.Val, 4096))
+		}
+	}
 	for {
 		frame, err := framer.ReadFrame()
 		if err != nil {
@@ -408,9 +417,21 @@ func (r *recorder) serve(conn net.Conn, config *tls.Config) {
 		case *http2.HeadersFrame:
 			request := recordedRequest{
 				Weight: frame.Priority.Weight, parent: frame.Priority.StreamDep, stream: frame.StreamID,
-				Block: hex.EncodeToString(frame.HeaderBlockFragment()),
 			}
-			fields, _ := decoder.DecodeFull(frame.HeaderBlockFragment())
+			block, ended := slices.Clone(frame.HeaderBlockFragment()), frame.HeadersEnded()
+			for !ended {
+				next, err := framer.ReadFrame()
+				if err != nil {
+					break
+				}
+				more := next.(*http2.ContinuationFrame)
+				block, ended = append(block, more.HeaderBlockFragment()...), more.HeadersEnded()
+			}
+			request.Block = hex.EncodeToString(block)
+			fields, err := decoder.DecodeFull(block)
+			if err != nil {
+				request.Headers = append(request.Headers, err.Error())
+			}
 			for _, field := range fields {
 				request.Headers = append(request.Headers, field.Name+": "+field.Value)
 			}
