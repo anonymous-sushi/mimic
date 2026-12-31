@@ -40,6 +40,9 @@ type Profile struct {
 	// It precedes the static orders; nil results leave them in charge. It must be
 	// concurrency-safe.
 	RequestHeaderOrder func(http.Header) []string
+	// RedirectHeaderOrder optionally replaces HeaderOrder for page loads that
+	// follow a redirect, which http.Client marks by setting Request.Response.
+	RedirectHeaderOrder []string
 	// ResumeSessions gives each transport a TLS session cache when Config.TLS has none.
 	ResumeSessions bool
 	// ECH enables Encrypted Client Hello for origins that publish it; see Config.ECH.

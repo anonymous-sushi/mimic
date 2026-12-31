@@ -92,9 +92,13 @@ func (c *http2Conn) sendHeaders() error {
 	if c.chromium != nil && !request {
 		c.chromium.sent(1, c.headerFlags, c.headerStream)
 	}
+	limit := 16384
+	if c.chromium != nil {
+		limit = 16374 // so that a frame fits into one TLS record
+	}
 	first := true
 	for first || c.encoded.Len() > 0 {
-		kind, flags, size := byte(9), byte(0), 16384
+		kind, flags, size := byte(9), byte(0), limit
 		payload := c.payload[:0]
 		if first {
 			kind = 1

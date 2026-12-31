@@ -19,6 +19,7 @@ type http2Conn struct {
 	incoming, headerBlock []byte
 	inRemaining           int
 	preface, settings     bool
+	held                  []byte // Chromium's first frames, until its first window update
 	headerStream          uint32
 	headerFlags           byte
 	decoder               *hpack.Decoder
@@ -241,6 +242,19 @@ func (c *http2Conn) Write(p []byte) (n int, err error) {
 			c.writeErr = err
 		}
 	}()
+	if c.config.Chromium && !c.preface {
+		c.held = make([]byte, 0, 128)
+		defer func() {
+			// net/http writes everything up to the window update at once.
+			held := c.held
+			c.held = nil
+			if err == nil && len(held) > 0 {
+				if err = c.write(held); err != nil {
+					n = 0
+				}
+			}
+		}()
+	}
 	c.out.Write(p)
 	// net/http flushes a reset and its PING together. A PING in a later write is
 	// a keep-alive check, which must reach the peer.
@@ -357,6 +371,11 @@ func (c *http2Conn) writeFrame(kind, flags byte, stream uint32, payload []byte) 
 }
 
 func (c *http2Conn) write(p []byte) error {
+	if c.held != nil {
+		c.held = append(c.held, p...)
+
+		return nil
+	}
 	_, err := bytes.NewReader(p).WriteTo(c.Conn)
 
 	return err

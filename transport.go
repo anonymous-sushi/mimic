@@ -12,10 +12,14 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"net/url"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
 
 	tlsx "github.com/saucesteals/tlsx"
 
@@ -105,7 +109,20 @@ func NewTransport(options Config) (Transport, error) {
 		return nil, errors.New("mimic: browser profiles select cipher suites and curves")
 	}
 	if options.Profile.ResumeSessions && cfg.ClientSessionCache == nil {
-		cfg.ClientSessionCache = tlsx.NewLRUClientSessionCache(0) // the default size; larger ones are allocated up front
+		cfg.ClientSessionCache = newTicketCache()
+	}
+	chromium := options.Profile.HTTP2.Chromium
+	if chromium {
+		cfg.DynamicRecordSizingDisabled = true
+		if cfg.Renegotiation == tlsx.RenegotiateNever {
+			cfg.Renegotiation = tlsx.RenegotiateFreelyAsClient // only up to TLS 1.2
+		}
+		if tr.MaxConnsPerHost == 0 {
+			tr.MaxConnsPerHost = 6
+		}
+		if tr.MaxIdleConnsPerHost == 0 {
+			tr.MaxIdleConnsPerHost = 6
+		}
 	}
 	useECH := options.Profile.ECH && cfg.EncryptedClientHelloConfigList == nil && cfg.ServerName == "" &&
 		(cfg.MaxVersion == 0 || cfg.MaxVersion >= tls.VersionTLS13)
@@ -160,6 +177,20 @@ func NewTransport(options Config) (Transport, error) {
 			}
 		} else {
 			dial = (&net.Dialer{}).DialContext
+		}
+	}
+	if d := options.Dialer; chromium && defaultDialer && (d == nil || d.KeepAlive == 0 && !d.KeepAliveConfig.Enable) {
+		inner := dial
+		dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			c, err := inner(ctx, network, addr)
+			if tcp, ok := c.(*net.TCPConn); ok && err == nil {
+				interval := 45 * time.Second
+				if runtime.GOOS == "darwin" {
+					interval = -1 // Chromium leaves it alone there
+				}
+				_ = tcp.SetKeepAliveConfig(net.KeepAliveConfig{Enable: true, Idle: 45 * time.Second, Interval: interval, Count: -1})
+			}
+			return c, err
 		}
 	}
 	if suffix != "" {
@@ -275,8 +306,17 @@ func NewTransport(options Config) (Transport, error) {
 			config.EncryptedClientHelloConfigList = echList
 			config.MinVersion = 0 // ECH itself requires TLS 1.3.
 		}
+		config.ClientSessionCache = ticketsFor(config.ClientSessionCache, strings.ToLower(addr))
+		if chromium {
+			config.Time = wholeSeconds(config.Time)
+			raw = &chromiumRaw{Conn: raw}
+		}
 		c := tlsx.Client(raw, config)
-		conn := handshaker(c, c.HandshakeContext, func() tls.ConnectionState {
+		var closer net.Conn = c
+		if chromium {
+			closer = chromiumTLS{c, raw}
+		}
+		conn := handshaker(closer, c.HandshakeContext, func() tls.ConnectionState {
 			return c.ConnectionState().Standard()
 		}, tr, func(c net.Conn, protocol string) net.Conn {
 			return t.wire(c, strings.ToLower(addr), protocol, h2.MaxEncoderHeaderTableSize, peerSettings)
@@ -378,6 +418,9 @@ func (t *transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if r.Header == nil {
 		r.Header = make(http.Header)
 	}
+	r.URL.RawQuery = escapeQuery(r.URL.RawQuery)
+	redirected := req.Response != nil
+	originAdded := redirected && redirect(r, req)
 	secure := trustworthy(req.URL)
 	profileEncoding := false
 defaults:
@@ -429,7 +472,10 @@ defaults:
 	if !tr.DisableKeepAlives && !r.Close && r.Header.Get("Connection") == "" {
 		r.Header.Set("Connection", "keep-alive")
 	}
-	if size := t.profile.HTTP2.dataSize(); size > 0 && r.Body != nil && r.Body != http.NoBody {
+	var size *atomic.Int32
+	if n := t.profile.HTTP2.dataSize(); n > 0 && r.Body != nil && r.Body != http.NoBody {
+		size = new(atomic.Int32)
+		size.Store(int32(n))
 		r.Body = chunkedBody{r.Body, size}
 		if getBody := r.GetBody; getBody != nil {
 			r.GetBody = func() (io.ReadCloser, error) {
@@ -443,8 +489,17 @@ defaults:
 	}
 	if t.profile.RequestHeaderOrder != nil {
 		if order := t.profile.RequestHeaderOrder(r.Header); order != nil {
+			if at := slices.Index(order, "sec-fetch-dest"); originAdded && at >= 0 {
+				order = slices.Insert(slices.Clone(order), at+1, "origin")
+				if i := slices.Index(order, "origin"); i < at {
+					order = slices.Delete(order, i, i+1)
+				}
+			}
 			r.Header[HeaderOrderKey] = slices.Concat(r.Header[HeaderOrderKey], order)
 		}
+	}
+	if mode := r.Header.Get("Sec-Fetch-Mode"); redirected && (mode == "" || mode == "navigate") {
+		r.Header[HeaderOrderKey] = slices.Concat(r.Header[HeaderOrderKey], t.profile.RedirectHeaderOrder)
 	}
 	wire.PrepareHeaderOrder(r.Header)
 	// Only HTTP/1 connections take the order from here.
@@ -456,7 +511,17 @@ defaults:
 		// The mode above still tells what kind of request this is.
 		deleteHeaders(r.Header, "sec-fetch-")
 	}
-	r = r.WithContext(httptrace.WithClientTrace(r.Context(), beginTrace(order)))
+	trace := beginTrace(order)
+	if size != nil && t.profile.HTTP2.Chromium {
+		begin := trace.GotConn
+		trace.GotConn = func(info httptrace.GotConnInfo) {
+			begin(info)
+			if isHTTP1(info.Conn) {
+				size.Store(16384) // a TLS record
+			}
+		}
+	}
+	r = r.WithContext(httptrace.WithClientTrace(r.Context(), trace))
 	resp, err := t.send(r)
 	if resp != nil {
 		resp.Request = req
@@ -472,7 +537,7 @@ defaults:
 func (t *transport) send(r *http.Request) (*http.Response, error) {
 	addr, eligible := http3Addr(r)
 	if t.http3 == nil || !eligible || !direct(t.proxy, r) {
-		return t.http.RoundTrip(r)
+		return t.overTCP(r)
 	}
 	announced, usable := t.http3.supported(addr)
 	if usable {
@@ -500,12 +565,47 @@ func (t *transport) send(r *http.Request) (*http.Response, error) {
 			}
 		}
 	}
-	resp, err := t.http.RoundTrip(r)
+	resp, err := t.overTCP(r)
 	if err == nil && resp.TLS != nil {
 		t.http3.learn(addr, resp.Header)
 	}
 
 	return resp, err
+}
+
+// overTCP repeats a request if a connection used before turns out to be gone, like
+// Chromium. Unlike Chromium, it does so only where a repetition does no harm.
+func (t *transport) overTCP(r *http.Request) (*http.Response, error) {
+	var reused atomic.Bool
+	trace := &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) { reused.Store(info.Reused) }}
+	resp, err := t.http.RoundTrip(r.WithContext(httptrace.WithClientTrace(r.Context(), trace)))
+	if err == nil || !reused.Load() || r.Context().Err() != nil || r.Body != nil && r.Body != http.NoBody ||
+		!slices.Contains([]string{"", http.MethodGet, http.MethodHead, http.MethodOptions}, r.Method) {
+		return resp, err
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE) {
+		return t.http.RoundTrip(r)
+	}
+
+	return nil, err
+}
+
+// wholeSeconds makes a clock without fractions. Chromium's ticket ages have none.
+func wholeSeconds(clock func() time.Time) func() time.Time {
+	if clock == nil {
+		clock = time.Now
+	}
+
+	return func() time.Time { return clock().Truncate(time.Second) }
+}
+
+func isHTTP1(c net.Conn) bool {
+	if browser, ok := c.(*browserConn); ok {
+		c = browser.Conn
+	}
+	_, ok := c.(*wire.HTTP1Conn)
+
+	return ok
 }
 
 // trustworthy reports whether browsers treat an origin as secure. To any other
@@ -571,9 +671,9 @@ func (t *transport) wire(c net.Conn, addr, protocol string, encoderLimit int, pe
 // largest frame payload.
 type chunkedBody struct {
 	io.ReadCloser
-	size int
+	size *atomic.Int32
 }
 
 func (b chunkedBody) Read(p []byte) (int, error) {
-	return b.ReadCloser.Read(p[:min(len(p), b.size)])
+	return b.ReadCloser.Read(p[:min(len(p), int(b.size.Load()))])
 }

@@ -194,6 +194,7 @@ func New(config Config) (*mimic.Profile, error) {
 		Headers:             headers,
 		HeaderOrder:         slices.Clone(chromeHeaderOrder),
 		ResourceHeaderOrder: slices.Clone(chromeResourceHeaderOrder),
+		RedirectHeaderOrder: slices.Clone(chromeRedirectHeaderOrder),
 		RequestHeaderOrder: func(header http.Header) []string {
 			return requestHeaderOrder(header, majorVersionNumber)
 		},
@@ -225,9 +226,26 @@ var chromeHeaderOrder = []string{
 	"content-length",
 	"pragma",
 	"cache-control",
+	"device-memory",
+	"dpr",
+	"viewport-width",
+	"sec-ch-viewport-height",
+	"rtt",
+	"downlink",
+	"ect",
 	"sec-ch-ua",
 	"sec-ch-ua-mobile",
+	"sec-ch-ua-full-version",
+	"sec-ch-ua-arch",
 	"sec-ch-ua-platform",
+	"sec-ch-ua-platform-version",
+	"sec-ch-ua-model",
+	"sec-ch-ua-bitness",
+	"sec-ch-ua-wow64",
+	"sec-ch-ua-full-version-list",
+	"sec-ch-ua-form-factors",
+	"sec-ch-prefers-color-scheme",
+	"sec-ch-prefers-reduced-motion",
 	"upgrade-insecure-requests",
 	"content-type",
 	"user-agent",
@@ -238,15 +256,28 @@ var chromeHeaderOrder = []string{
 	"sec-fetch-mode",
 	"sec-fetch-user",
 	"sec-fetch-dest",
+	"sec-fetch-storage-access",
 	"referer",
 	"accept-encoding",
 	"accept-language",
 	"cookie",
+	"available-dictionary",
+	"dictionary-id",
 	"range",
 	"if-none-match",
 	"if-modified-since",
 	"priority",
 }
+
+// chromeRedirectHeaderOrder is the order of a page load after a redirect: the client
+// hints come later.
+var chromeRedirectHeaderOrder = func() []string {
+	first := slices.Index(chromeHeaderOrder, "device-memory")
+	last := slices.Index(chromeHeaderOrder, "upgrade-insecure-requests")
+	to := slices.Index(chromeHeaderOrder, "sec-fetch-dest") + 1
+
+	return slices.Concat(chromeHeaderOrder[:first], chromeHeaderOrder[last:to], chromeHeaderOrder[first:last], chromeHeaderOrder[to:])
+}()
 
 var chromeResourceHeaderOrder = []string{
 	"host",
@@ -267,10 +298,13 @@ var chromeResourceHeaderOrder = []string{
 	"sec-fetch-site",
 	"sec-fetch-mode",
 	"sec-fetch-dest",
+	"sec-fetch-storage-access",
 	"referer",
 	"accept-encoding",
 	"accept-language",
 	"cookie",
+	"available-dictionary",
+	"dictionary-id",
 	"range",
 	"if-none-match",
 	"if-modified-since",

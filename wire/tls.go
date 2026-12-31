@@ -241,7 +241,7 @@ func (p *ClientHelloProfile) mimicExtensions(raw []byte, fixedLength int, inner 
 	}
 	var shared []byte
 	for _, ext := range order {
-		if ext.ID == 41 || ext.ID == 44 || ext.ID == 21 {
+		if ext.ID == 41 || ext.ID == 21 {
 			continue
 		}
 		data, present := native[ext.ID]
@@ -273,7 +273,7 @@ func (p *ClientHelloProfile) mimicExtensions(raw []byte, fixedLength int, inner 
 			return nil, err
 		}
 	}
-	if cookie, ok := native[44]; ok {
+	if cookie, ok := native[44]; ok && !slices.ContainsFunc(order, func(e ClientHelloExtension) bool { return e.ID == 44 }) {
 		if err := add(44, cookie); err != nil {
 			return nil, err
 		}

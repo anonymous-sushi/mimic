@@ -80,6 +80,7 @@ func clientHello(major int, platform Platform, anchors []byte) (*wire.ClientHell
 		{ID: 51},
 		{ID: 45},
 		{ID: 43},
+		{ID: 44}, // only when a server asks for its cookie
 		{ID: 27, Data: []byte{2, 0, 2}},
 		{ID: alps, Data: []byte{0, 3, 2, 'h', '2'}},
 	}

@@ -98,7 +98,7 @@ func newHTTP3Transport(profile *Profile, config *tlsx.Config) *http3Transport {
 	t := &http3Transport{profile: profile, servers: make(map[string]*http3Server)}
 	config = config.Clone()
 	if config.ClientSessionCache != nil {
-		config.ClientSessionCache = tlsx.NewLRUClientSessionCache(0) // TCP sessions are of no use here
+		config.ClientSessionCache = newTicketCache() // TCP sessions are of no use here
 	}
 	var tokens quic.TokenStore
 	if config.ClientSessionCache != nil { // tokens link connections, as sessions do
@@ -161,6 +161,10 @@ func (t *http3Transport) dial(ctx context.Context, addr string, config *tlsx.Con
 	addresses, err := resolver.LookupNetIP(ctx, t.network, host)
 	if err != nil {
 		return nil, err
+	}
+	config.ClientSessionCache = ticketsFor(config.ClientSessionCache, addr)
+	if p.Chromium {
+		config.Time = wholeSeconds(config.Time)
 	}
 	// Without a list of the server's own, one that the caller configured stays.
 	if list, _ := ctx.Value(echKey{}).([]byte); len(list) > 0 {

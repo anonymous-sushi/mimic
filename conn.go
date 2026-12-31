@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	tlsx "github.com/saucesteals/tlsx"
 )
 
 type browserConn struct {
@@ -18,6 +20,36 @@ type browserConn struct {
 	timeout   time.Duration
 	http1     bool
 	wrapOnce  sync.Once
+}
+
+// chromiumTLS closes connections without a TLS alert, as Chromium does.
+type chromiumTLS struct {
+	*tlsx.Conn
+	raw net.Conn
+}
+
+func (c chromiumTLS) Close() error { return c.raw.Close() }
+
+// chromiumRaw sends a lone change_cipher_spec record, which precedes the second
+// ClientHello after a HelloRetryRequest, along with what follows it.
+type chromiumRaw struct {
+	net.Conn
+	held []byte
+}
+
+func (c *chromiumRaw) Write(p []byte) (int, error) {
+	if len(p) == 6 && p[0] == 20 {
+		c.held = append(c.held, p...)
+		return len(p), nil
+	}
+	if len(c.held) == 0 {
+		return c.Conn.Write(p)
+	}
+	held := len(c.held)
+	n, err := c.Conn.Write(append(c.held, p...))
+	c.held = nil
+
+	return max(0, n-held), err
 }
 
 func (c *browserConn) ConnectionState() tls.ConnectionState {

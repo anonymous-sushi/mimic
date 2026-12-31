@@ -112,11 +112,21 @@ Chromium and Firefox introduce themselves to the proxy as the browser would,
 unless `ProxyConnectHeader` says otherwise. Over plain `http://`, requests carry
 no client hints or fetch metadata, except to this machine: browsers omit them too.
 
+### Connections
+
+Unless your `HTTP` settings say otherwise, Chromium transports behave like Chrome: at most
+six connections to a server (raise `MaxConnsPerHost` for many parallel requests over
+HTTP/1.1), its TCP keep-alive interval, and TLS 1.2 renegotiation when a server asks for it.
+A `GET`, `HEAD` or `OPTIONS` request without a body is repeated once if the server had
+closed the connection it was sent on. Chrome repeats `POST` requests too; Mimic does not.
+
 ### Session resumption
 
 Chromium and Firefox transports remember TLS sessions and resume them on later connections,
 as the browsers do. A server can link resumed connections, so give each identity
 or proxy its own transport, or set your own `TLS.ClientSessionCache`.
+A TLS 1.3 session is used once, like in browsers; `tlsx.NewLRUClientSessionCache` does
+not keep to that.
 
 ### Encrypted Client Hello
 
@@ -185,6 +195,16 @@ Set the headers a page would set, including `Sec-Fetch-*` and `Priority`; the pr
 puts them where the browser does. Two things only the caller knows: Firefox sends
 script headers in the order the script set them (use `HeaderOrderKey` below), and over
 HTTP/1.1 browsers keep a script's capitalization (assign `req.Header["x-token"]` directly).
+
+When `http.Client` follows a redirect, Mimic corrects what the client copies from the first
+request to what a browser sends: `Referer`, `Origin`, `Sec-Fetch-Site` and Chromium's order
+of a page load. If you follow redirects yourself, set the new request's `Response` field to
+the response that caused it, as `http.Client` does, and carry over the headers.
+
+Chrome sends further client hints, such as `Sec-Ch-Ua-Platform-Version`, to servers that ask
+for them with `Accept-CH`. Mimic puts them in the right place, but neither remembers who asked
+nor makes up values. Note that `net/http/cookiejar` sorts cookies by path length and
+age like browsers, but knows nothing of `SameSite` or partitioned cookies.
 
 ### Explicit header order
 

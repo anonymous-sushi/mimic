@@ -16,7 +16,6 @@ import (
 	"sync"
 
 	"golang.org/x/net/http/httpguts"
-	"golang.org/x/net/publicsuffix"
 
 	"github.com/saucesteals/mimic/v2/wire"
 )
@@ -80,6 +79,7 @@ func (t *transport) roundTripWebSocket(req *http.Request) (*http.Response, error
 	}
 	r := req.Clone(req.Context())
 	r.Body, r.GetBody, r.ContentLength = nil, nil, 0
+	r.URL.RawQuery = escapeQuery(r.URL.RawQuery)
 	switch r.URL.Scheme {
 	case "ws":
 		r.URL.Scheme = "http"
@@ -192,28 +192,6 @@ func withoutWindowBits(header http.Header) error {
 	}
 
 	return nil
-}
-
-func fetchSite(origin string, target *url.URL) string {
-	from, err := url.Parse(origin)
-	if err != nil || from.Host == "" {
-		return "cross-site"
-	}
-	if from.Scheme == target.Scheme && hostPort(from) == hostPort(target) {
-		return "same-origin"
-	}
-	site := func(u *url.URL) string {
-		host := strings.ToLower(u.Hostname())
-		if domain, err := publicsuffix.EffectiveTLDPlusOne(host); err == nil {
-			return domain
-		}
-		return host
-	}
-	if from.Scheme == target.Scheme && site(from) == site(target) {
-		return "same-site"
-	}
-
-	return "cross-site"
 }
 
 // webSocketHTTP2 opens a WebSocket on a pooled HTTP/2 connection. An error means
@@ -359,6 +337,7 @@ func (t *transport) newWebSockets() *http.Transport {
 	tr := t.http.Clone()
 	tr.Proxy = nil // these are always tunneled, by the dialers
 	tr.DisableKeepAlives = true
+	tr.MaxConnsPerHost = 0 // browsers have a far higher limit for these
 	tr.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
 	tr.ForceAttemptHTTP2 = false
 	tr.Protocols = new(http.Protocols)

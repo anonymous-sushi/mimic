@@ -27,6 +27,7 @@ func quicClientHello(anchors []byte) (*wire.ClientHelloProfile, error) {
 		{ID: 27, Data: []byte{2, 0, 2}},
 		{ID: 42}, // only with 0-RTT data
 		{ID: 43},
+		{ID: 44}, // only when a server asks for its cookie
 		{ID: 45},
 		{ID: 51},
 		{ID: 57},

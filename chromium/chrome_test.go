@@ -18,6 +18,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -436,6 +437,21 @@ func (r *recorder) serve(conn net.Conn, config *tls.Config) {
 				request.Headers = append(request.Headers, field.Name+": "+field.Value)
 			}
 			r.got.Requests = append(r.got.Requests, request)
+			var path string
+			for _, field := range request.Headers {
+				if value, ok := strings.CutPrefix(field, ":path: "); ok {
+					path = value
+				}
+			}
+			if u, err := url.Parse(path); err == nil && u.Path == "/redirect" {
+				var block bytes.Buffer
+				encoder := hpack.NewEncoder(&block)
+				encoder.WriteField(hpack.HeaderField{Name: ":status", Value: u.Query().Get("code")})
+				encoder.WriteField(hpack.HeaderField{Name: "location", Value: u.Query().Get("to")})
+				framer.WriteHeaders(http2.HeadersFrameParam{StreamID: frame.StreamID, BlockFragment: block.Bytes(), EndHeaders: true, EndStream: true})
+				r.mu.Unlock()
+				continue
+			}
 			// A response to /hold never ends, and one to /silent never starts.
 			if frame.StreamEnded() && !slices.Contains(request.Headers, ":path: /silent") {
 				respond(frame.StreamID, !slices.Contains(request.Headers, ":path: /hold"))

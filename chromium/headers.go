@@ -7,9 +7,34 @@ import (
 	"strings"
 )
 
-// scriptHeaders are the fields Blink itself adds to a page's request, in the
-// order it adds them, after any the script set. An insecure page has no hints.
-var scriptHeaders = []string{"sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform", "user-agent"}
+// blinkHeaders are the fields Blink itself adds to a page's request, in the order it
+// adds them, after any the script set. An insecure page has no hints, and most are
+// sent only to servers that asked for them.
+var blinkHeaders = []string{
+	"device-memory",
+	"rtt",
+	"downlink",
+	"ect",
+	"sec-ch-ua",
+	"sec-ch-ua-mobile",
+	"sec-ch-ua-arch",
+	"sec-ch-ua-platform",
+	"sec-ch-ua-platform-version",
+	"sec-ch-ua-model",
+	"sec-ch-ua-full-version",
+	"sec-ch-ua-full-version-list",
+	"sec-ch-ua-bitness",
+	"sec-ch-ua-wow64",
+	"sec-ch-ua-form-factors",
+	"save-data",
+	"sec-ch-prefers-reduced-transparency",
+	"sec-ch-prefers-reduced-motion",
+	"sec-ch-prefers-color-scheme",
+	"dpr",
+	"viewport-width",
+	"sec-ch-viewport-height",
+	"user-agent",
+}
 
 // requestHeaderOrder returns the order of a subresource request's headers.
 //
@@ -30,7 +55,7 @@ func requestHeaderOrder(header http.Header, major int) []string {
 		name = strings.ToLower(name)
 		value := strings.Join(values, ", ")
 		switch {
-		case slices.Contains(scriptHeaders, name) || strings.HasSuffix(name, ":"):
+		case slices.Contains(blinkHeaders, name) || strings.HasSuffix(name, ":"):
 			continue
 		case name == "accept":
 			// Without a value from the script, the network stack adds the default.
@@ -58,8 +83,8 @@ func requestHeaderOrder(header http.Header, major int) []string {
 	if major < 124 {
 		hash, copies = oldNameHash, 1
 	}
-	for _, name := range scriptHeaders {
-		if name == "user-agent" || header.Get("Sec-Ch-Ua") != "" {
+	for _, name := range blinkHeaders {
+		if name == "user-agent" || header.Get(name) != "" {
 			script = append(script, name)
 		}
 	}
