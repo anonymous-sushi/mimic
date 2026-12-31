@@ -23,6 +23,8 @@ const HeaderOrderKey = wire.HeaderOrderKey
 type Profile struct {
 	ClientHello func() (*wire.ClientHelloProfile, error)
 	HTTP2       *HTTP2Profile
+	// HTTP3 is optional; without it, servers that offer HTTP/3 are not taken up on it.
+	HTTP3 *HTTP3Profile
 	// Headers supplies defaults without replacing caller headers. When the
 	// profile supplies Accept-Encoding, the transport decodes supported responses
 	// automatically, unless compression is disabled or the request is HEAD/ranged.

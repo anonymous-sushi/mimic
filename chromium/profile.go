@@ -184,6 +184,7 @@ func New(config Config) (*mimic.Profile, error) {
 	return &mimic.Profile{
 		ClientHello:         getSpec,
 		HTTP2:               http2Profile(majorVersionNumber),
+		HTTP3:               http3Profile(majorVersionNumber, anchors),
 		Headers:             headers,
 		HeaderOrder:         slices.Clone(chromeHeaderOrder),
 		ResourceHeaderOrder: slices.Clone(chromeResourceHeaderOrder),

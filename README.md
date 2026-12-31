@@ -3,7 +3,7 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/saucesteals/mimic/v2.svg)](https://pkg.go.dev/github.com/saucesteals/mimic/v2)
 
 Browser impersonation for Go's `net/http`. Chromium, Firefox and Safari profiles
-for TLS, HTTP/2 and request headers, behind a standard `http.RoundTripper`.
+for TLS, HTTP/2, HTTP/3 and request headers, behind a standard `http.RoundTripper`.
 Go's `http.Transport` still owns connection pooling, flow control, retries and
 cancellation. Keep your `http.Client`, cookie jar, middleware and `httptrace`.
 
@@ -87,7 +87,7 @@ fingerprint for unmodeled releases. Request semantics remain the caller's respon
 
 ## Configuration
 
-`mimic.NewTransport` accepts a `mimic.Config` with four fields:
+`mimic.NewTransport` accepts a `mimic.Config` with five fields:
 
 - `Profile`: required. Defines headers, header order, HTTP/2 settings and the
   `ClientHello` factory. Finish configuring it before use; do not mutate it afterward.
@@ -95,6 +95,7 @@ fingerprint for unmodeled releases. Request semantics remain the caller's respon
 - `TLS`: a `*tlsx.Config` for origin TLS, including root CAs, client certificates,
   verification callbacks and session caching. Nil uses defaults.
 - `ECH`: finds an origin's Encrypted Client Hello keys. See [below](#encrypted-client-hello).
+- `DisableHTTP3`: keeps to TCP. See [below](#http3).
 
 HTTP and TLS configurations are cloned, not modified. Reuse the transport across
 requests and call `CloseIdleConnections` when retiring it. The profile controls
@@ -128,6 +129,16 @@ config.ECH = func(ctx context.Context, host string) ([]byte, error) {
 	return nil, nil // always send the placeholder
 }
 ```
+
+### HTTP/3
+
+Chromium 152+ profiles use HTTP/3 like the browser does: for origins that announce it
+in DNS or in an `Alt-Svc` header, falling back to TCP when UDP does not get through.
+The packets are checked against recordings of Chrome 158 on Linux.
+
+It is used only for direct connections made with the default dialer. HTTP proxies
+cannot carry it, for browsers either, and SOCKS5 proxies are not used for it.
+`HTTP.ResponseHeaderTimeout` does not apply to it; use a request context.
 
 ### Certificates servers leave out
 
@@ -179,6 +190,9 @@ helpers; it is not the size of the entire fork. Browser profiles and protocol
 extensions live in Mimic, while Go's TLS implementation handles certificate
 verification, key exchange and handshake transcripts.
 
+HTTP/3 uses [`quicx`](https://github.com/anonymous-sushi/quicx), a fork of
+[quic-go](https://github.com/quic-go/quic-go) that runs on `tlsx`.
+
 ## Tests
 
 ```sh
@@ -186,7 +200,7 @@ go test ./...                       # offline, against Chrome 158 and 159 record
 go test -tags live -v ./chromium    # fingerprint services and protected sites
 ```
 
-Not covered: HTTP/3, and TCP/IP traits such as window size and TTL, which come from
+HTTP/3 is implemented for Chromium only. Not covered: TCP/IP traits such as window size and TTL, which come from
 the operating system (or proxy) that opens the connection.
 
 ## Contributing

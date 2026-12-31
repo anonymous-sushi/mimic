@@ -204,7 +204,8 @@ func (p *ClientHelloProfile) mimicExtensions(raw []byte, fixedLength int, inner 
 	// must still look like any other, so restore what older versions would use.
 	ech := native[65037]
 	innerHello := slices.Equal(ech, []byte{1})
-	if len(ech) > 0 && !innerHello {
+	legacy := slices.ContainsFunc(p.CipherSuites, func(id uint16) bool { return id>>8 != 0x13 && !mimicGrease(id) })
+	if len(ech) > 0 && !innerHello && legacy {
 		native[23], native[35], native[65281], native[11] = []byte{}, []byte{}, []byte{0}, []byte{1, 0}
 		native[43] = []byte{4, 3, 4, 3, 3}
 	}

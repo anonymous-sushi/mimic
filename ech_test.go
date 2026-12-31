@@ -32,8 +32,8 @@ func TestSelectECH(t *testing.T) {
 		"broken":      {[]dnsmessage.Resource{record(1, ".", 300, list[:20])}, nil, 5 * time.Minute},
 	} {
 		got, ttl, err := selectECH(&dnsmessage.Message{Answers: test.answers})
-		if err != nil || !bytes.Equal(got, test.want) || ttl != test.ttl {
-			t.Errorf("%s: got %x for %v, %v", name, got, ttl, err)
+		if err != nil || !bytes.Equal(got.ech, test.want) || ttl != test.ttl {
+			t.Errorf("%s: got %x for %v, %v", name, got.ech, ttl, err)
 		}
 	}
 	if _, _, err := selectECH(&dnsmessage.Message{Header: dnsmessage.Header{RCode: dnsmessage.RCodeServerFailure}}); err == nil {

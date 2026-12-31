@@ -132,6 +132,36 @@ func TestLiveResumption(t *testing.T) {
 	}
 }
 
+// TestLiveHTTP3 checks that real servers of several makes accept HTTP/3.
+func TestLiveHTTP3(t *testing.T) {
+	for _, url := range []string{
+		"https://www.google.com/robots.txt",
+		"https://www.cloudflare.com/robots.txt",
+		"https://www.facebook.com/robots.txt",
+		"https://quic.nginx.org/",
+	} {
+		t.Run(strings.Split(url, "/")[2], func(t *testing.T) {
+			t.Parallel()
+			client := newClient(t, latest, chromium.Windows, "")
+			for range 3 { // the first may use TCP to learn about HTTP/3
+				response, err := client.Get(url)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = io.Copy(io.Discard, response.Body)
+				response.Body.Close()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if response.ProtoMajor == 3 {
+					return
+				}
+			}
+			t.Error("never answered over HTTP/3")
+		})
+	}
+}
+
 var sitePlatform = flag.String("platform", string(chromium.Windows), "platform for TestLiveSites: win, mac or linux")
 
 // TestLiveSites loads sites that refuse Go's own TLS client even when it sends

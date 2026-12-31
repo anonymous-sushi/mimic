@@ -33,6 +33,7 @@ type echResolver struct {
 type echEntry struct {
 	done    chan struct{}
 	list    []byte
+	http3   bool      // whether the record announces HTTP/3
 	expires time.Time // set before done is closed
 }
 
@@ -69,27 +70,28 @@ func (r *echResolver) lookup(host string) *echEntry {
 		// Outlive the first caller so that the next connection benefits.
 		ctx, cancel := context.WithTimeout(context.Background(), echTimeout)
 		defer cancel()
-		list, ttl, err := lookupECH(ctx, host)
+		record, ttl, err := lookupECH(ctx, host)
 		if err != nil {
 			ttl = 30 * time.Second
 		}
-		e.list, e.expires = list, time.Now().Add(ttl)
+		e.list, e.http3, e.expires = record.ech, record.http3, time.Now().Add(ttl)
 	}()
 
 	return e
 }
 
-func (e *echEntry) wait(ctx context.Context) []byte {
+// wait returns the ECH configuration list and whether the server speaks HTTP/3.
+func (e *echEntry) wait(ctx context.Context) ([]byte, bool) {
 	timer := time.NewTimer(echGrace)
 	defer timer.Stop()
 	select {
 	case <-e.done:
-		return e.list
+		return e.list, e.http3
 	case <-timer.C:
 	case <-ctx.Done():
 	}
 
-	return nil
+	return nil, false
 }
 
 // systemDNS learns the address of the system's DNS server from Go's resolver,
@@ -116,14 +118,20 @@ func systemDNS(ctx context.Context) (string, error) {
 	return server, nil
 }
 
-func lookupECH(ctx context.Context, host string) ([]byte, time.Duration, error) {
+// httpsRecord is the part of an HTTPS record that matters here.
+type httpsRecord struct {
+	ech   []byte
+	http3 bool
+}
+
+func lookupECH(ctx context.Context, host string) (httpsRecord, time.Duration, error) {
 	name, err := dnsmessage.NewName(host + ".")
 	if err != nil {
-		return nil, 0, err
+		return httpsRecord{}, 0, err
 	}
 	server, err := systemDNS(ctx)
 	if err != nil {
-		return nil, 0, err
+		return httpsRecord{}, 0, err
 	}
 	var id [2]byte
 	rand.Read(id[:])
@@ -133,14 +141,14 @@ func lookupECH(ctx context.Context, host string) ([]byte, time.Duration, error) 
 	}
 	packed, err := query.Pack()
 	if err != nil {
-		return nil, 0, err
+		return httpsRecord{}, 0, err
 	}
 	reply, err := exchangeDNS(ctx, "udp", server, packed)
 	if err == nil && reply.Truncated {
 		reply, err = exchangeDNS(ctx, "tcp", server, packed)
 	}
 	if err != nil {
-		return nil, 0, err
+		return httpsRecord{}, 0, err
 	}
 
 	return selectECH(reply)
@@ -195,13 +203,13 @@ func exchangeDNS(ctx context.Context, network, server string, query []byte) (*dn
 	}
 }
 
-// selectECH returns the configuration of the most preferred record that describes
+// selectECH returns the contents of the most preferred record that describes
 // the origin itself, and how long to remember the answer.
-func selectECH(reply *dnsmessage.Message) ([]byte, time.Duration, error) {
+func selectECH(reply *dnsmessage.Message) (httpsRecord, time.Duration, error) {
 	if reply.RCode != dnsmessage.RCodeSuccess && reply.RCode != dnsmessage.RCodeNameError {
-		return nil, 0, errors.New("mimic: DNS server failure")
+		return httpsRecord{}, 0, errors.New("mimic: DNS server failure")
 	}
-	var list []byte
+	var selected httpsRecord
 	priority, ttl := 1<<16, uint32(60)
 	for _, answer := range reply.Answers {
 		record, ok := answer.Body.(*dnsmessage.HTTPSResource)
@@ -213,10 +221,28 @@ func selectECH(reply *dnsmessage.Message) ([]byte, time.Duration, error) {
 		if !usableECH(value) {
 			value = nil
 		}
-		priority, ttl, list = int(record.Priority), answer.Header.TTL, value
+		protocols, _ := record.GetParam(dnsmessage.SVCParamALPN)
+		priority, ttl = int(record.Priority), answer.Header.TTL
+		selected = httpsRecord{value, offersHTTP3(protocols)}
 	}
 
-	return list, time.Duration(min(max(ttl, 1), 86400)) * time.Second, nil
+	return selected, time.Duration(min(max(ttl, 1), 86400)) * time.Second, nil
+}
+
+// offersHTTP3 searches the length-prefixed protocol names of an HTTPS record.
+func offersHTTP3(protocols []byte) bool {
+	for len(protocols) > 0 {
+		n := int(protocols[0])
+		if n >= len(protocols) {
+			return false
+		}
+		if string(protocols[1:1+n]) == "h3" {
+			return true
+		}
+		protocols = protocols[1+n:]
+	}
+
+	return false
 }
 
 // echHost reports whether browsers would look for ECH at this address. They ask

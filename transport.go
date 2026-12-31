@@ -46,12 +46,20 @@ type Config struct {
 	// reached through a proxy or a custom dialer are never looked up locally.
 	// It is unused if the profile disables ECH or TLS sets a configuration list.
 	ECH func(ctx context.Context, host string) ([]byte, error)
+	// DisableHTTP3 keeps to TCP. Otherwise, servers that announce HTTP/3 in DNS or
+	// in an Alt-Svc header get it if the profile has it, like in a browser, but only
+	// over direct connections made with the default dialer.
+	DisableHTTP3 bool
 }
 
 type transport struct {
 	http    *http.Transport
 	profile *Profile
 	ech     echResolver
+	http3   *http3Transport // nil if unused
+	useECH  bool
+	findECH func(ctx context.Context, host string) ([]byte, error)
+	proxy   func(*http.Request) (*url.URL, error)
 }
 
 // NewTransport validates configuration and constructs a reusable transport.
@@ -95,6 +103,13 @@ func NewTransport(options Config) (Transport, error) {
 	t := &transport{
 		http:    tr,
 		profile: options.Profile,
+		useECH:  useECH,
+		findECH: options.ECH,
+		proxy:   tr.Proxy,
+	}
+	if options.Profile.HTTP3 != nil && !options.DisableHTTP3 && defaultDialer && !tr.DisableKeepAlives &&
+		(tr.Protocols == nil || tr.Protocols.HTTP2()) && (cfg.MaxVersion == 0 || cfg.MaxVersion >= tls.VersionTLS13) {
+		t.http3 = newHTTP3Transport(options.Profile, cfg)
 	}
 	tr.TLSNextProto = nil
 	tr.ForceAttemptHTTP2 = true
@@ -233,7 +248,7 @@ func NewTransport(options Config) (Transport, error) {
 		}
 		echList := cfg.EncryptedClientHelloConfigList
 		if pending != nil {
-			echList = pending.wait(ctx)
+			echList, _ = pending.wait(ctx)
 		} else if eligible && options.ECH != nil {
 			if echList, err = options.ECH(ctx, host); err != nil {
 				raw.Close()
@@ -378,12 +393,50 @@ defaults:
 			}
 		},
 	}))
-	resp, err := tr.RoundTrip(r)
+	resp, err := t.send(r)
 	if resp != nil {
 		resp.Request = req
 		if decode && err == nil {
 			decodeResponse(resp)
 		}
+	}
+
+	return resp, err
+}
+
+// send picks the protocol for a complete request.
+func (t *transport) send(r *http.Request) (*http.Response, error) {
+	addr, eligible := http3Addr(r)
+	if t.http3 == nil || !eligible || !direct(t.proxy, r) {
+		return t.http.RoundTrip(r)
+	}
+	announced, usable := t.http3.supported(addr)
+	if usable {
+		var ech []byte
+		if host, ok := echHost(addr); ok {
+			// Only ordinary names on the default port have records.
+			if list, found := t.ech.lookup(host).wait(r.Context()); t.useECH && t.findECH == nil {
+				ech, announced = list, announced || found
+			} else {
+				announced = announced || found
+			}
+			if announced && t.useECH && t.findECH != nil {
+				list, err := t.findECH(r.Context(), host)
+				if err == nil && usableECH(list) {
+					ech = list
+				}
+			}
+		}
+		if announced {
+			resp, err := t.http3.roundTrip(r, addr, ech)
+			if resp != nil || err != nil {
+				return resp, err
+			}
+		}
+	}
+	resp, err := t.http.RoundTrip(r)
+	if err == nil && resp.TLS != nil {
+		t.http3.learn(addr, resp.Header)
 	}
 
 	return resp, err
@@ -416,6 +469,9 @@ func deleteHeaders(headers http.Header, prefix string) {
 // CloseIdleConnections closes idle connections in the stock transport.
 func (t *transport) CloseIdleConnections() {
 	t.http.CloseIdleConnections()
+	if t.http3 != nil {
+		t.http3.CloseIdleConnections()
+	}
 }
 
 func (t *transport) wire(c net.Conn, protocol string, encoderLimit int, peerSettings []wire.Setting) net.Conn {
