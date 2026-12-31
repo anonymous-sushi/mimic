@@ -16,8 +16,8 @@ import (
 
 	tlsx "github.com/saucesteals/tlsx"
 
-	"github.com/saucesteals/mimic"
-	"github.com/saucesteals/mimic/chromium"
+	"github.com/saucesteals/mimic/v2"
+	"github.com/saucesteals/mimic/v2/chromium"
 )
 
 func newECHKey(t *testing.T, id byte) (tls.EncryptedClientHelloKey, []byte) {

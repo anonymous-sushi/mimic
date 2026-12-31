@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/saucesteals/mimic/chromium"
+	"github.com/saucesteals/mimic/v2/chromium"
 )
 
 //go:embed testdata/chrome159-page.json

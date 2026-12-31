@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/saucesteals/mimic/chromium"
+	"github.com/saucesteals/mimic/v2/chromium"
 )
 
 // Reported for real Chrome 158 on Linux. Chrome 159 on macOS reports the same Akamai

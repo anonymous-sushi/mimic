@@ -29,8 +29,8 @@ import (
 
 	tlsx "github.com/saucesteals/tlsx"
 
-	"github.com/saucesteals/mimic"
-	"github.com/saucesteals/mimic/chromium"
+	"github.com/saucesteals/mimic/v2"
+	"github.com/saucesteals/mimic/v2/chromium"
 )
 
 // The recordings come from real browsers; see their "browser" fields.
