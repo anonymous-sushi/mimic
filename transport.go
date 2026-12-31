@@ -83,7 +83,7 @@ func NewTransport(options Config) (Transport, error) {
 		return nil, errors.New("mimic: browser profiles select cipher suites and curves")
 	}
 	if options.Profile.ResumeSessions && cfg.ClientSessionCache == nil {
-		cfg.ClientSessionCache = tlsx.NewLRUClientSessionCache(1024)
+		cfg.ClientSessionCache = tlsx.NewLRUClientSessionCache(0) // the default size; larger ones are allocated up front
 	}
 	useECH := options.Profile.ECH && cfg.EncryptedClientHelloConfigList == nil && cfg.ServerName == "" &&
 		(cfg.MaxVersion == 0 || cfg.MaxVersion >= tls.VersionTLS13)
