@@ -117,7 +117,9 @@ func NewTransport(options Config) (Transport, error) {
 		if cfg.Renegotiation == tlsx.RenegotiateNever {
 			cfg.Renegotiation = tlsx.RenegotiateFreelyAsClient // only up to TLS 1.2
 		}
-		if tr.MaxConnsPerHost == 0 {
+		// The transport counts connections through different proxies, and to all
+		// plain HTTP sites behind one, together.
+		if tr.MaxConnsPerHost == 0 && tr.Proxy == nil {
 			tr.MaxConnsPerHost = 6
 		}
 		if tr.MaxIdleConnsPerHost == 0 {
@@ -314,7 +316,7 @@ func NewTransport(options Config) (Transport, error) {
 		c := tlsx.Client(raw, config)
 		var closer net.Conn = c
 		if chromium {
-			closer = chromiumTLS{c, raw}
+			closer = chromiumTLS{c, sync.OnceValue(raw.Close)}
 		}
 		conn := handshaker(closer, c.HandshakeContext, func() tls.ConnectionState {
 			return c.ConnectionState().Standard()

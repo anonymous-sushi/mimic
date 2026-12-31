@@ -25,10 +25,10 @@ type browserConn struct {
 // chromiumTLS closes connections without a TLS alert, as Chromium does.
 type chromiumTLS struct {
 	*tlsx.Conn
-	raw net.Conn
+	close func() error // called more than once
 }
 
-func (c chromiumTLS) Close() error { return c.raw.Close() }
+func (c chromiumTLS) Close() error { return c.close() }
 
 // chromiumRaw sends a lone change_cipher_spec record, which precedes the second
 // ClientHello after a HelloRetryRequest, along with what follows it.

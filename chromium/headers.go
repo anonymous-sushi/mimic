@@ -84,7 +84,8 @@ func requestHeaderOrder(header http.Header, major int) []string {
 		hash, copies = oldNameHash, 1
 	}
 	for _, name := range blinkHeaders {
-		if name == "user-agent" || header.Get(name) != "" {
+		set := func(values []string) bool { return len(values) > 0 && values[0] != "" }
+		if name == "user-agent" || set(header[http.CanonicalHeaderKey(name)]) || set(header[name]) {
 			script = append(script, name)
 		}
 	}

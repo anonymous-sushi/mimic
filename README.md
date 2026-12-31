@@ -116,7 +116,7 @@ no client hints or fetch metadata, except to this machine: browsers omit them to
 
 Unless your `HTTP` settings say otherwise, Chromium transports behave like Chrome: at most
 six connections to a server (raise `MaxConnsPerHost` for many parallel requests over
-HTTP/1.1), its TCP keep-alive interval, and TLS 1.2 renegotiation when a server asks for it.
+HTTP/1.1; there is no limit if `Proxy` is set, so with a single proxy set it to 6), its TCP keep-alive interval, and TLS 1.2 renegotiation when a server asks for it.
 A `GET`, `HEAD` or `OPTIONS` request without a body is repeated once if the server had
 closed the connection it was sent on. Chrome repeats `POST` requests too; Mimic does not.
 

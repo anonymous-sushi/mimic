@@ -374,6 +374,118 @@ func TestRedirects(t *testing.T) {
 	}
 }
 
+// TestRedirectChoices checks that a caller's own values survive, in any case.
+func TestRedirectChoices(t *testing.T) {
+	server := newRecorder(t)
+	client := newClient(t, latest, chromium.Windows, server.listener.Addr().String())
+	last := func(path string, fields map[string]string) []string {
+		t.Helper()
+		req := fetch(t, path, "u=1, i", nil)
+		for name, value := range fields {
+			req.Header[name] = []string{value}
+		}
+		get(t, client, req)
+		server.mu.Lock()
+		defer server.mu.Unlock()
+
+		return server.got.Requests[len(server.got.Requests)-1].Headers
+	}
+	const path = "/redirect?code=302&to=https%3A%2F%2Fother.test%2Fend"
+	headers := last(path, map[string]string{"referer": "https://cap.test/page?secret", "sec-fetch-site": "same-origin"})
+	for _, want := range []string{"referer: https://cap.test/", "sec-fetch-site: cross-site", "origin: https://cap.test"} {
+		if !slices.Contains(headers, want) {
+			t.Errorf("no %q in %q", want, headers)
+		}
+	}
+	client.CheckRedirect = func(req *http.Request, _ []*http.Request) error {
+		req.Header.Set("Referer", "https://custom.test/x")
+		req.Header.Set("Origin", "https://custom.test")
+		return nil
+	}
+	headers = last(path, map[string]string{"Referer": "https://cap.test/page", "Sec-Fetch-Site": "same-origin"})
+	for _, want := range []string{"referer: https://custom.test/x", "origin: https://custom.test"} {
+		if !slices.Contains(headers, want) {
+			t.Errorf("no %q in %q", want, headers)
+		}
+	}
+	position := func(headers []string, name string) int {
+		return slices.IndexFunc(headers, func(field string) bool { return strings.HasPrefix(field, name+":") })
+	}
+	lower := last("/", map[string]string{"device-memory": "8", "sec-ch-ua": "x"})
+	upper := last("/", map[string]string{"Device-Memory": "8", "Sec-Ch-Ua": "x"})
+	if position(lower, "device-memory") != position(upper, "device-memory") {
+		t.Errorf("order depends on case:\n%q\n%q", lower, upper)
+	}
+}
+
+// TestProxyConnections checks that slow requests through one proxy do not hold up
+// others, as they share a pool in the transport.
+func TestProxyConnections(t *testing.T) {
+	release := make(chan struct{})
+	proxy := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		if r.URL.Host != "fast.test" {
+			<-release
+		}
+	}))
+	defer proxy.Close()
+	defer close(release)
+	proxyURL, err := url.Parse(proxy.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport := newTransport(t, mimic.Config{HTTP: &http.Transport{Proxy: http.ProxyURL(proxyURL)}})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	get := func(host string) error {
+		req, err := http.NewRequestWithContext(ctx, "GET", "http://"+host+"/", nil)
+		if err != nil {
+			return err
+		}
+		resp, err := transport.RoundTrip(req)
+		if err == nil {
+			resp.Body.Close()
+		}
+		return err
+	}
+	for range 8 {
+		go func() { _ = get("slow.test") }()
+	}
+	time.Sleep(200 * time.Millisecond)
+	if err := get("fast.test"); err != nil {
+		t.Error(err)
+	}
+}
+
+// closeCounter counts how often its owner's connection is closed.
+type closeCounter struct {
+	net.Conn
+	closes *atomic.Int32
+}
+
+func (c closeCounter) Close() error {
+	c.closes.Add(1)
+
+	return c.Conn.Close()
+}
+
+func TestClosedOnce(t *testing.T) {
+	server := newRecorder(t)
+	closes := new(atomic.Int32)
+	transport := newTransport(t, mimic.Config{
+		TLS: &tlsx.Config{InsecureSkipVerify: true},
+		HTTP: &http.Transport{DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			c, err := new(net.Dialer).DialContext(ctx, network, server.listener.Addr().String())
+			return closeCounter{c, closes}, err
+		}},
+	})
+	do(t, transport, "GET", "https://cap.test/", nil, nil)
+	transport.CloseIdleConnections()
+	time.Sleep(200 * time.Millisecond)
+	if n := closes.Load(); n != 1 {
+		t.Errorf("closed %d times", n)
+	}
+}
+
 // TestQuery checks the escapes of a query against the URL standard.
 func TestQuery(t *testing.T) {
 	server := newRecorder(t)

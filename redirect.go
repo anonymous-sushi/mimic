@@ -25,27 +25,33 @@ func redirect(r, req *http.Request) (originAdded bool) {
 	if first == req {
 		return false
 	}
-	crossed := false // between any two hops
+	if _, ok := first.Header["Referer"]; !ok && r.Header.Get("Referer") == refererOf(hops[len(hops)-2].URL) {
+		r.Header.Del("Referer") // the client's own
+	}
+	header := first.Header.Clone()
+	for _, name := range []string{"Referer", "Origin", "Sec-Fetch-Site", "Sec-Fetch-Mode", "Content-Type"} {
+		canonicalize(header, name)
+		canonicalize(r.Header, name)
+	}
+	crossed, insecure := false, false
 	for i, hop := range hops[1:] {
+		insecure = insecure || hop.URL.Scheme == "http"
 		crossed = crossed || origin(hops[i].URL) != origin(hop.URL)
 	}
 
-	given := first.Header.Get("Referer")
+	given := header.Get("Referer")
 	referer, err := url.Parse(given)
 	switch {
-	case given == "":
-		if r.Header.Get("Referer") == refererOf(hops[len(hops)-2].URL) {
-			r.Header.Del("Referer")
-		}
-	case err != nil || referer.Host == "":
-	case referer.Scheme == "https" && r.URL.Scheme == "http":
+	case r.Header.Get("Referer") != given: // set by CheckRedirect
+	case given == "" || err != nil || referer.Host == "":
+	case referer.Scheme == "https" && insecure:
 		r.Header.Del("Referer")
 	case crossed:
 		r.Header.Set("Referer", origin(referer)+"/")
 	}
 
-	site := first.Header.Get("Sec-Fetch-Site")
-	initiator := first.Header.Get("Origin")
+	site := header.Get("Sec-Fetch-Site")
+	initiator := header.Get("Origin")
 	if initiator == "" && site == "same-origin" {
 		initiator = origin(first.URL)
 	}
@@ -58,11 +64,14 @@ func redirect(r, req *http.Request) (originAdded bool) {
 	}
 
 	simple := func(method string) bool { return method == "" || method == http.MethodGet || method == http.MethodHead }
+	if r.Header.Get("Origin") != header.Get("Origin") {
+		return false // set by CheckRedirect
+	}
 	if simple(r.Method) && !simple(first.Method) {
 		r.Header.Del("Origin")
 		r.Header.Del("Content-Type")
 	}
-	mode := first.Header.Get("Sec-Fetch-Mode")
+	mode := header.Get("Sec-Fetch-Mode")
 	switch {
 	case mode == "cors" && initiator != "":
 		// A server that redirects elsewhere must not pass for the page.
@@ -83,7 +92,19 @@ func redirect(r, req *http.Request) (originAdded bool) {
 		r.Header.Set("Origin", "null")
 	}
 
-	return first.Header.Get("Origin") == "" && r.Header.Get("Origin") != ""
+	return header.Get("Origin") == "" && r.Header.Get("Origin") != ""
+}
+
+// canonicalize moves a field that was set in another case.
+func canonicalize(header http.Header, name string) {
+	for key, values := range header {
+		if key != name && strings.EqualFold(key, name) {
+			delete(header, key)
+			if _, ok := header[name]; !ok {
+				header[name] = values
+			}
+		}
+	}
 }
 
 // refererOf is the Referer that http.Client derives from the previous request.
