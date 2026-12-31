@@ -137,7 +137,8 @@ config.ECH = func(ctx context.Context, host string) ([]byte, error) {
 
 Chromium 152+ profiles use HTTP/3 like the browser does: for origins that announce it
 in DNS or in an `Alt-Svc` header, falling back to TCP when UDP does not get through.
-The packets are checked against recordings of Chrome 158 on Linux.
+The packets are checked against recordings of Chrome 158 on Linux, and the fingerprints
+match those of Chrome 159 on Windows, macOS and Linux.
 
 It is used only for direct connections, and not with a custom `HTTP.DialContext`; set
 `Config.Dialer` to choose a local address instead. HTTP proxies cannot carry it, for
@@ -222,8 +223,8 @@ go test ./...                       # offline, against Chrome 158 and 159 record
 go test -tags live -v ./chromium    # fingerprint services and protected sites
 ```
 
-HTTP/3 is implemented for Chromium only. Not covered: TCP/IP traits such as window size and TTL, which come from
-the operating system (or proxy) that opens the connection.
+HTTP/3 is implemented for Chromium only. Not covered: TCP/IP traits such as window size
+and TTL, which come from the operating system (or proxy) that opens the connection.
 
 ## Contributing
 

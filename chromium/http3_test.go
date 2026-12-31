@@ -225,3 +225,46 @@ func connectProxy(t *testing.T) string {
 
 	return listener.Addr().String()
 }
+
+// TestHTTP3ECH checks that keys set by the caller hide the server's name over both
+// protocols.
+func TestHTTP3ECH(t *testing.T) {
+	leaf, intermediate, private, roots := issue(t)
+	chain := [][]byte{leaf, intermediate}
+	key, list := newECHKey(t, 1)
+	udp, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer udp.Close()
+	tcp, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Alt-Svc", fmt.Sprintf(`h3=":%d"`, udp.LocalAddr().(*net.UDPAddr).Port))
+	})
+	server := &http.Server{Handler: handler, TLSConfig: &stdtls.Config{
+		Certificates:             []stdtls.Certificate{{Certificate: chain, PrivateKey: private}},
+		EncryptedClientHelloKeys: []stdtls.EncryptedClientHelloKey{key},
+	}}
+	go server.ServeTLS(tcp, "", "")
+	defer server.Close()
+	h3 := &http3.Server{Handler: handler, TLSConfig: http3.ConfigureTLSConfig(&tlsx.Config{
+		Certificates:             []tlsx.Certificate{{Certificate: chain, PrivateKey: private}},
+		EncryptedClientHelloKeys: []tlsx.EncryptedClientHelloKey{tlsx.EncryptedClientHelloKey(key)},
+	})}
+	go h3.Serve(udp)
+	defer h3.Close()
+
+	transport := newTransport(t, mimic.Config{TLS: &tlsx.Config{RootCAs: roots, EncryptedClientHelloConfigList: list}})
+	for _, major := range []int{2, 3} {
+		resp, _, err := do(t, transport, "GET", fmt.Sprintf("https://localhost:%d/", tcp.Addr().(*net.TCPAddr).Port), nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.ProtoMajor != major || !resp.TLS.ECHAccepted {
+			t.Errorf("%s: ECH accepted %t, want HTTP/%d", resp.Proto, resp.TLS.ECHAccepted, major)
+		}
+	}
+}

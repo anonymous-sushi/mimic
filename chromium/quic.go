@@ -76,7 +76,7 @@ const (
 	quicPacketSize       = 1250
 )
 
-// http3Profile returns nil for versions too far from the recorded one, 158.
+// http3Profile returns nil for versions too far from the recorded ones, 158 and 159.
 func http3Profile(majorVersion int, anchors []byte) *mimic.HTTP3Profile {
 	if majorVersion < 152 {
 		return nil

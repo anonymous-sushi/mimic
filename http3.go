@@ -162,10 +162,12 @@ func (t *http3Transport) dial(ctx context.Context, addr string, config *tlsx.Con
 	if err != nil {
 		return nil, err
 	}
-	config.EncryptedClientHelloConfigList = nil
+	// Without a list of the server's own, one that the caller configured stays.
 	if list, _ := ctx.Value(echKey{}).([]byte); len(list) > 0 {
 		config.EncryptedClientHelloConfigList = list
-		config.MinVersion = 0
+	}
+	if len(config.EncryptedClientHelloConfigList) > 0 {
+		config.MinVersion = 0 // ECH itself requires TLS 1.3.
 	}
 	quicConfig = quicConfig.Clone()
 	quicConfig.Browser = &quic.Browser{
@@ -314,6 +316,9 @@ func (t *http3Transport) report(addr string, ok bool) {
 		return
 	}
 	s := t.server(addr)
+	if time.Now().Before(s.broken) {
+		return // another request has seen the same failure
+	}
 	s.broken = time.Now().Add(http3Broken << min(s.failed, 8))
 	s.failed++
 }

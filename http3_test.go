@@ -44,6 +44,11 @@ func TestHTTP3Memory(t *testing.T) {
 	check("not mentioned", true, true)
 	transport.report(addr, false)
 	check("failed", true, false)
+	transport.report(addr, false) // by another request that was under way
+	if left := time.Until(transport.servers[addr].broken); left > http3Broken {
+		t.Errorf("one failure seen by two requests avoids it for %v", left)
+	}
+	transport.servers[addr].broken = time.Now()
 	transport.report(addr, false)
 	if left := time.Until(transport.servers[addr].broken); left < 9*time.Minute {
 		t.Errorf("second failure avoids it for only %v", left)
