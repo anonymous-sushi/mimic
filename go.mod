@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/andybalholm/brotli v1.3.0
-	github.com/anonymous-sushi/quic-go v0.0.0-20261231050032-bdc704715c9c
+	github.com/anonymous-sushi/quic-go v0.0.0-20261231063026-4416458b1c7b
 	github.com/klauspost/compress v1.21.0
 	github.com/quic-go/qpack v0.6.0
 	github.com/saucesteals/tlsx v0.1.1

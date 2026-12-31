@@ -1,7 +1,7 @@
 github.com/andybalholm/brotli v1.3.0 h1:IdkhjSe/+34U+fP7FSR2Q6Poj1hnHUa2GoWmzXJd6qY=
 github.com/andybalholm/brotli v1.3.0/go.mod h1:rzTDkvFWvIrjDXZHkuS16NPggd91W3kUSvPlQ1pLaKY=
-github.com/anonymous-sushi/quic-go v0.0.0-20261231050032-bdc704715c9c h1:D/PVvon6INX0owmhz1wqufwthyly5IrqbnaMrhxSlTs=
-github.com/anonymous-sushi/quic-go v0.0.0-20261231050032-bdc704715c9c/go.mod h1:bfFsG7iiBCfSV1LqV2cTriudbKrv89qFkTsMqN7GKTo=
+github.com/anonymous-sushi/quic-go v0.0.0-20261231063026-4416458b1c7b h1:ZJVt1ReCbrW87agbe48lMPhzj6wdHhDv7IDOG+91kYQ=
+github.com/anonymous-sushi/quic-go v0.0.0-20261231063026-4416458b1c7b/go.mod h1:bfFsG7iiBCfSV1LqV2cTriudbKrv89qFkTsMqN7GKTo=
 github.com/klauspost/compress v1.21.0 h1:sGk6j2IOVftytfzKQhHFlCqk29knNsn5S4tp4k0vNGw=
 github.com/klauspost/compress v1.21.0/go.mod h1:LUdAzn7YLVvxLpc7y3V1m40wESHTgc1422pwwBSKYuI=
 github.com/quic-go/go-ossfuzz-seeds v0.1.0 h1:APacT+iIaNF6fd8AGEiN3bT/Jtkd2jz4v4TzM7MFjy0=
