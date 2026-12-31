@@ -2,11 +2,15 @@ package chromium
 
 import (
 	"crypto/rand"
+	"crypto/x509"
+	_ "embed"
 	"encoding/binary"
+	"encoding/pem"
 	"math/big"
 	mathrand "math/rand/v2"
 	"slices"
 	"strings"
+	"sync"
 
 	tlsx "github.com/saucesteals/tlsx"
 
@@ -104,9 +108,28 @@ func clientHello(major int, platform Platform, anchors []byte) (*wire.ClientHell
 	if p.Padding {
 		p.Extensions = append(p.Extensions, wire.ClientHelloExtension{ID: 21})
 	}
+	if anchors != nil {
+		p.Intermediates = anchorCertificates()
+	}
 
 	return p, nil
 }
+
+// anchorCertificates are the intermediate certificates among the trust anchors, from
+// Chromium's additional.certs. Servers told about them send chains without them.
+var anchorCertificates = sync.OnceValue(func() []*x509.Certificate {
+	var certificates []*x509.Certificate
+	for block, rest := pem.Decode(intermediates); block != nil; block, rest = pem.Decode(rest) {
+		if certificate, err := x509.ParseCertificate(block.Bytes); err == nil {
+			certificates = append(certificates, certificate)
+		}
+	}
+
+	return certificates
+})
+
+//go:embed intermediates.pem
+var intermediates []byte
 
 // trustAnchors lists the roots Google Chrome trusts, or nil for browsers that do
 // not say. The first versions to list them did so in an order fixed at startup.

@@ -129,6 +129,12 @@ config.ECH = func(ctx context.Context, host string) ([]byte, error) {
 }
 ```
 
+### Certificates servers leave out
+
+Chrome 152+ names the certificates it already has, and some servers, such as Google's,
+then send chains without their intermediate. The profiles bring Chromium's copies of
+those. They only complete a chain: your root certificates still decide what is trusted.
+
 ### Compression
 
 Profiles set `Accept-Encoding`; Mimic transparently decodes gzip, deflate, Brotli

@@ -123,6 +123,41 @@ func (s *handshakeState) readCredential(body []byte) error {
 	return nil
 }
 
+// completeChain appends the issuer of the last certificate to a valid Certificate
+// message if it is one that the server may have left out.
+func (p *ClientHelloProfile) completeChain(message []byte, limit int) []byte {
+	start := 4 + 1 + int(message[4]) // after the request context
+	var last []byte
+	for rest := cryptobyte.String(message[start+3:]); !rest.Empty(); {
+		var cert, extensions cryptobyte.String
+		if !rest.ReadUint24LengthPrefixed(&cert) || !rest.ReadUint16LengthPrefixed(&extensions) {
+			return message
+		}
+		last = cert
+	}
+	if len(p.Intermediates) == 0 || last == nil {
+		return message
+	}
+	issued, err := x509.ParseCertificate(last)
+	if err != nil {
+		return message // for native TLS to report
+	}
+	for _, issuer := range p.Intermediates {
+		size := 3 + len(issuer.Raw) + 2
+		if !bytes.Equal(issuer.RawSubject, issued.RawIssuer) || len(message)-4+size > limit {
+			continue
+		}
+		out := append(slices.Clone(message), byte(len(issuer.Raw)>>16), byte(len(issuer.Raw)>>8), byte(len(issuer.Raw)))
+		out = append(append(out, issuer.Raw...), 0, 0)
+		for at, n := range map[int]int{1: len(out) - 4, start: len(out) - start - 3} {
+			out[at], out[at+1], out[at+2] = byte(n>>16), byte(n>>8), byte(n)
+		}
+		return out
+	}
+
+	return message
+}
+
 // verifyCredential authenticates the delegated key after native chain and
 // hostname verification. Native TLS still verifies CertificateVerify itself.
 func (s *handshakeState) verifyCredential(state tlsx.ConnectionState, scheme tlsx.SignatureScheme, now time.Time) (crypto.PublicKey, error) {

@@ -6,6 +6,7 @@ package wire
 import (
 	"crypto/ecdh"
 	"crypto/rand"
+	"crypto/x509"
 	"encoding/binary"
 	"errors"
 	"math/big"
@@ -39,6 +40,9 @@ type ClientHelloProfile struct {
 	PeerApplicationSettings func(protocol string, settings []byte) error
 	// DecompressCertificate must enforce the supplied uncompressed length limit.
 	DecompressCertificate func(algorithm uint16, compressed []byte, length int) ([]byte, error)
+	// Intermediates are certificates that servers may leave out because the hello
+	// names them as trust anchors. They complete a chain, but are not trusted.
+	Intermediates []*x509.Certificate
 }
 
 // ClientHelloExtension places a native extension in wire order when Data is nil.

@@ -38,6 +38,7 @@ func (s *handshakeState) decode(data []byte, limit int) ([]byte, error) {
 		if err := s.readCredential(data[4:]); err != nil {
 			return nil, fmt.Errorf("%v: %w", err, tlsx.AlertError(47))
 		}
+		data = s.profile.completeChain(data, limit)
 	}
 	if data[0] == 2 {
 		if len(data) < 42 || 39+int(data[38])+3 > len(data) {
