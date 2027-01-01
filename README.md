@@ -74,7 +74,8 @@ explicitly, and the brand for Chromium.
   Versions 115–119 and 124–130 require obsolete draft-Kyber and are rejected.
 - `firefox`: Firefox 157+ on Windows, macOS, Linux and Android.
 - `safari`: Safari 26+ on macOS, iPhone and iPad desktop mode.
-  The initial 26.0 TLS snapshots differ by platform; later versions use the hybrid snapshot.
+  The initial 26.0 TLS snapshots differ by platform; later versions use the hybrid snapshot,
+  which matches a reading of Safari 27.3.1 on macOS. Safari has no HTTP/3 profile.
 
 Profiles supply User-Agent, Accept-Encoding and other header defaults, including
 Chromium client hints and Brave's `Sec-GPC`.

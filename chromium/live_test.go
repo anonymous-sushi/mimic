@@ -103,6 +103,34 @@ func TestLiveFingerprint(t *testing.T) {
 	}
 }
 
+// TestLiveSafari compares the values reported for Safari 27.3.1 on macOS.
+func TestLiveSafari(t *testing.T) {
+	resp, err := newSafariClient(t, "").Do(replay(t, safari27.Requests[0]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var report struct {
+		TLS struct {
+			JA3       string `json:"ja3_hash"`
+			JA4       string
+			PeetPrint string `json:"peetprint_hash"`
+		}
+		HTTP2 struct {
+			Akamai string `json:"akamai_fingerprint_hash"`
+		}
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&report); err != nil {
+		t.Fatal(err)
+	}
+	if report.TLS.JA3 != "ecdf4f49dd59effc439639da29186671" ||
+		report.TLS.JA4 != "t13d2013h2_a09f3c656075_7f0f34a4126d" ||
+		report.TLS.PeetPrint != "62b834de729e78a9f0ebd1dd099314a7" ||
+		report.HTTP2.Akamai != "c52879e43202aeb92740be6e8c86ea96" {
+		t.Errorf("got %+v", report)
+	}
+}
+
 // TestLiveResumption checks the fingerprint of a second, resumed connection, which
 // is what most page loads in a browser that is already running look like.
 func TestLiveResumption(t *testing.T) {
