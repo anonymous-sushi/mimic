@@ -15,7 +15,8 @@ import (
 )
 
 // safari27 is the top-level navigation of Safari 27.3.1 on macOS, as tls.peet.ws
-// reported it. The ClientHello is in the form of describeHello.
+// reported it. The ClientHello is in the form of describeHello. A later visit on a new
+// connection looked the same: Safari did not resume the session, where Chrome does.
 var safari27 = struct {
 	hello      map[string]string
 	extensions string
@@ -87,33 +88,43 @@ func newSafariClient(t *testing.T, addr string) *http.Client {
 
 func TestSafari(t *testing.T) {
 	server := newRecorder(t)
+	client := newSafariClient(t, server.listener.Addr().String())
 	want := safari27.Requests[0]
-	get(t, newSafariClient(t, server.listener.Addr().String()), replay(t, want))
+	for range 2 {
+		get(t, client, replay(t, want))
+		client.CloseIdleConnections()
+	}
 
 	server.mu.Lock()
 	defer server.mu.Unlock()
-	hello := describeHello(t, server.got.ClientHello)
-	keys := maps.Clone(safari27.hello)
-	maps.Copy(keys, hello)
-	for _, key := range slices.Sorted(maps.Keys(keys)) {
-		got, inGot := hello[key]
-		want, inWant := safari27.hello[key]
-		if got != want || inGot != inWant {
-			t.Errorf("ClientHello %s:\n got %q (sent: %v)\nwant %q (sent: %v)", key, got, inGot, want, inWant)
+	if len(server.hellos) != 2 || len(server.got.Requests) != 2 {
+		t.Fatalf("got %d connections and %d requests, want 2 of each", len(server.hellos), len(server.got.Requests))
+	}
+	for i, visit := range []string{"first", "second"} {
+		hello := describeHello(t, server.hellos[i])
+		keys := maps.Clone(safari27.hello)
+		maps.Copy(keys, hello)
+		for _, key := range slices.Sorted(maps.Keys(keys)) {
+			got, inGot := hello[key]
+			want, inWant := safari27.hello[key]
+			if got != want || inGot != inWant {
+				t.Errorf("%s ClientHello %s:\n got %q (sent: %v)\nwant %q (sent: %v)", visit, key, got, inGot, want, inWant)
+			}
+		}
+		if got := describeOrder(t, server.hellos[i]); got != safari27.extensions {
+			t.Errorf("%s extension order:\n got %s\nwant %s", visit, got, safari27.extensions)
+		}
+		got := server.got.Requests[i]
+		if !slices.Equal(got.Headers, want.Headers) {
+			t.Errorf("%s headers:\n got %q\nwant %q", visit, got.Headers, want.Headers)
+		}
+		if len(got.Block)/2 != safari27.blockLength || got.stream != 1 || got.Weight != 0 {
+			t.Errorf("%s HEADERS: %d bytes on stream %d with weight %d, want %d bytes on stream 1 without a priority",
+				visit, len(got.Block)/2, got.stream, got.Weight, safari27.blockLength)
 		}
 	}
-	if got := describeOrder(t, server.got.ClientHello); got != safari27.extensions {
-		t.Errorf("extension order:\n got %s\nwant %s", got, safari27.extensions)
-	}
-	if !slices.Equal(server.got.Settings, safari27.Settings) || server.got.WindowUpdate != safari27.WindowUpdate {
-		t.Errorf("HTTP/2 preface: got %v %d, want %v %d", server.got.Settings, server.got.WindowUpdate, safari27.Settings, safari27.WindowUpdate)
-	}
-	got := server.got.Requests[0]
-	if !slices.Equal(got.Headers, want.Headers) {
-		t.Errorf("headers:\n got %q\nwant %q", got.Headers, want.Headers)
-	}
-	if len(got.Block)/2 != safari27.blockLength || got.stream != 1 || got.Weight != 0 {
-		t.Errorf("HEADERS: %d bytes on stream %d with weight %d, want %d bytes on stream 1 without a priority",
-			len(got.Block)/2, got.stream, got.Weight, safari27.blockLength)
+	settings := slices.Concat(safari27.Settings, safari27.Settings)
+	if !slices.Equal(server.got.Settings, settings) || server.got.WindowUpdate != safari27.WindowUpdate {
+		t.Errorf("HTTP/2 prefaces: got %v %d, want %v %d", server.got.Settings, server.got.WindowUpdate, settings, safari27.WindowUpdate)
 	}
 }

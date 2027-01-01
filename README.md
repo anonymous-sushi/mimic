@@ -128,6 +128,8 @@ as the browsers do. A server can link resumed connections, so give each identity
 or proxy its own transport, or set your own `TLS.ClientSessionCache`.
 A TLS 1.3 session is used once, like in browsers; `tlsx.NewLRUClientSessionCache` does
 not keep to that.
+Safari 27 did not resume a session in our readings, so its transports do not either;
+setting a cache makes them, which Safari has not been seen to do.
 
 ### Encrypted Client Hello
 
