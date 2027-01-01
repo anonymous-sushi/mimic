@@ -17,11 +17,11 @@ import (
 // safari27 is the top-level navigation of Safari 27.3.1 on macOS, as tls.peet.ws
 // reported it. The ClientHello is in the form of describeHello. A later visit on a new
 // connection looked the same: Safari did not resume the session, where Chrome does.
+// Safari 27.2 on an iPhone differs only as listed in safariDevices.
 var safari27 = struct {
 	hello      map[string]string
 	extensions string
 	recording
-	blockLength int
 }{
 	hello: map[string]string{
 		"ciphers": "GREASE 1302 1303 1301 c02c c02b cca9 c030 c02f cca8 c00a c009 c014 c013 " +
@@ -61,12 +61,28 @@ var safari27 = struct {
 			"accept-encoding: gzip, deflate, br, zstd",
 		}}},
 	},
-	blockLength: 263,
 }
 
-func newSafariClient(t *testing.T, addr string) *http.Client {
+var safariDevices = []struct {
+	safari.Config
+	userAgent   string
+	blockLength int // of the compressed headers
+}{
+	{
+		safari.Config{Version: "27.3.1", Platform: safari.Mac},
+		"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3.1 Safari/605.1.15",
+		263,
+	},
+	{
+		safari.Config{Version: "27.2", Platform: safari.IPhone},
+		"Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1",
+		275,
+	},
+}
+
+func newSafariClient(t *testing.T, browser safari.Config, addr string) *http.Client {
 	t.Helper()
-	profile, err := safari.New(safari.Config{Version: "27.3.1", Platform: safari.Mac})
+	profile, err := safari.New(browser)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,9 +103,19 @@ func newSafariClient(t *testing.T, addr string) *http.Client {
 }
 
 func TestSafari(t *testing.T) {
+	for _, device := range safariDevices {
+		t.Run(string(device.Platform), func(t *testing.T) {
+			testSafari(t, device.Config, device.userAgent, device.blockLength)
+		})
+	}
+}
+
+func testSafari(t *testing.T, browser safari.Config, userAgent string, blockLength int) {
 	server := newRecorder(t)
-	client := newSafariClient(t, server.listener.Addr().String())
+	client := newSafariClient(t, browser, server.listener.Addr().String())
 	want := safari27.Requests[0]
+	want.Headers = slices.Clone(want.Headers)
+	want.Headers[5] = "user-agent: " + userAgent
 	for range 2 {
 		get(t, client, replay(t, want))
 		client.CloseIdleConnections()
@@ -118,9 +144,9 @@ func TestSafari(t *testing.T) {
 		if !slices.Equal(got.Headers, want.Headers) {
 			t.Errorf("%s headers:\n got %q\nwant %q", visit, got.Headers, want.Headers)
 		}
-		if len(got.Block)/2 != safari27.blockLength || got.stream != 1 || got.Weight != 0 {
+		if len(got.Block)/2 != blockLength || got.stream != 1 || got.Weight != 0 {
 			t.Errorf("%s HEADERS: %d bytes on stream %d with weight %d, want %d bytes on stream 1 without a priority",
-				visit, len(got.Block)/2, got.stream, got.Weight, safari27.blockLength)
+				visit, len(got.Block)/2, got.stream, got.Weight, blockLength)
 		}
 	}
 	settings := slices.Concat(safari27.Settings, safari27.Settings)

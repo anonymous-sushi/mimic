@@ -103,31 +103,37 @@ func TestLiveFingerprint(t *testing.T) {
 	}
 }
 
-// TestLiveSafari compares the values reported for Safari 27.3.1 on macOS.
+// TestLiveSafari compares the values reported for Safari 27 on macOS and iPhone.
 func TestLiveSafari(t *testing.T) {
-	resp, err := newSafariClient(t, "").Do(replay(t, safari27.Requests[0]))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	var report struct {
-		TLS struct {
-			JA3       string `json:"ja3_hash"`
-			JA4       string
-			PeetPrint string `json:"peetprint_hash"`
-		}
-		HTTP2 struct {
-			Akamai string `json:"akamai_fingerprint_hash"`
-		}
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&report); err != nil {
-		t.Fatal(err)
-	}
-	if report.TLS.JA3 != "ecdf4f49dd59effc439639da29186671" ||
-		report.TLS.JA4 != "t13d2013h2_a09f3c656075_7f0f34a4126d" ||
-		report.TLS.PeetPrint != "62b834de729e78a9f0ebd1dd099314a7" ||
-		report.HTTP2.Akamai != "c52879e43202aeb92740be6e8c86ea96" {
-		t.Errorf("got %+v", report)
+	for _, device := range safariDevices {
+		t.Run(string(device.Platform), func(t *testing.T) {
+			resp, err := newSafariClient(t, device.Config, "").Do(replay(t, safari27.Requests[0]))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			var report struct {
+				UserAgent string `json:"user_agent"`
+				TLS       struct {
+					JA3       string `json:"ja3_hash"`
+					JA4       string
+					PeetPrint string `json:"peetprint_hash"`
+				}
+				HTTP2 struct {
+					Akamai string `json:"akamai_fingerprint_hash"`
+				}
+			}
+			if err := json.NewDecoder(resp.Body).Decode(&report); err != nil {
+				t.Fatal(err)
+			}
+			if report.UserAgent != device.userAgent ||
+				report.TLS.JA3 != "ecdf4f49dd59effc439639da29186671" ||
+				report.TLS.JA4 != "t13d2013h2_a09f3c656075_7f0f34a4126d" ||
+				report.TLS.PeetPrint != "62b834de729e78a9f0ebd1dd099314a7" ||
+				report.HTTP2.Akamai != "c52879e43202aeb92740be6e8c86ea96" {
+				t.Errorf("got %+v", report)
+			}
+		})
 	}
 }
 

@@ -75,7 +75,7 @@ explicitly, and the brand for Chromium.
 - `firefox`: Firefox 157+ on Windows, macOS, Linux and Android.
 - `safari`: Safari 26+ on macOS, iPhone and iPad desktop mode.
   The initial 26.0 TLS snapshots differ by platform; later versions use the hybrid snapshot,
-  which matches a reading of Safari 27.3.1 on macOS. Safari has no HTTP/3 profile.
+  which matches readings of Safari 27.3.1 on macOS and 27.2 on an iPhone. Safari has no HTTP/3 profile.
 
 Profiles supply User-Agent, Accept-Encoding and other header defaults, including
 Chromium client hints and Brave's `Sec-GPC`.
